@@ -78,3 +78,8 @@ export function pushToPeople(personIds: string[], event: string, data: unknown):
     });
   }
 }
+
+/** Vrai si la personne a au moins une connexion temps réel ouverte (application ouverte). */
+export function isOnline(personId: string): boolean {
+  return (clients.get(personId)?.size ?? 0) > 0;
+}

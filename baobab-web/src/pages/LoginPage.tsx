@@ -143,12 +143,15 @@ export function LoginPage() {
         setSession(data.token, data.person, data.refreshToken);
         if (data.claimed) {
           toast.success(tr("Ton profil t'attendait"), {
-            description: tr("Un proche t'avait ajouté·e. Vérifie tes informations dans ton profil."),
+            description: data.pendingRequests
+              ? tr("Tu as {n} demande(s) de lien à confirmer.", { n: data.pendingRequests })
+              : tr("Un proche t'avait ajouté·e. Vérifie tes informations dans ton profil."),
           });
         } else {
           toast.success(tr("Connexion réussie"));
         }
-        navigate("/tree", { replace: true });
+        // Profil récupéré avec des demandes en attente : on l'amène directement à ses notifications.
+        navigate(data.claimed && data.pendingRequests ? "/notifications" : "/tree", { replace: true });
       }
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : tr("Connexion impossible. Vérifie que l'API est lancée."));

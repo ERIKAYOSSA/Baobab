@@ -8,8 +8,9 @@ import { toast } from "sonner";
 import { SAMPLE_PEOPLE, type Person } from "../components/tree/types";
 import { useI18n, tr } from "../lib/i18n/I18nProvider";
 import { useAuth } from "../lib/auth/AuthProvider";
-import { ApiError, deleteRelative, getFamilyTree, mapFamilyTreeToPeople, removeLinksWith } from "../lib/api";
+import { ApiError, deleteRelative, getFamilyTree, getNotifications, mapFamilyTreeToPeople, removeLinksWith } from "../lib/api";
 import { subscribeChat } from "../lib/chatStream";
+import { useNavigate } from "react-router-dom";
 
 export function TreePage() {
   const [depth, setDepth] = useState(-1);
@@ -20,6 +21,8 @@ export function TreePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [waitingCount, setWaitingCount] = useState(0);
+  const navigate = useNavigate();
   const [confirm, setConfirm] = useState<null | "link" | "relative">(null);
   const [removing, setRemoving] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -85,8 +88,16 @@ export function TreePage() {
   // Temps réel : quand un lien change d'état, l'arbre se recharge.
   useEffect(() => {
     if (useMocks || !isAuthenticated) return;
+    const refreshWaiting = () =>
+      void getNotifications()
+        .then((res) => setWaitingCount(res.data.summary.pendingApprovalsCount ?? 0))
+        .catch(() => undefined);
+    refreshWaiting();
     return subscribeChat((event) => {
-      if (event.type === "notify" && event.kind === "request_updated") setReloadKey((k) => k + 1);
+      if (event.type === "notify") {
+        refreshWaiting();
+        if (event.kind === "request_updated") setReloadKey((k) => k + 1);
+      }
     });
   }, [useMocks, isAuthenticated]);
 
@@ -182,6 +193,16 @@ export function TreePage() {
         </div>
         <Legend />
       </header>
+
+      {waitingCount > 0 && (
+        <button
+          onClick={() => navigate("/notifications")}
+          className="mx-3 mt-3 flex items-center justify-between gap-2 rounded-2xl border border-dashed border-accent bg-accent/10 px-3 py-2.5 text-left text-xs text-foreground"
+        >
+          <span>{tr("Tu as {n} demande(s) de lien à confirmer.", { n: waitingCount })}</span>
+          <span className="shrink-0 font-semibold text-primary">{tr("Voir")} →</span>
+        </button>
+      )}
 
       <div className="bg-grain pt-4 pb-4">
         {loading && (

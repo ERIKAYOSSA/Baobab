@@ -139,6 +139,8 @@ export type VerifyOtpResult =
       pinRequired?: boolean;
       /** Vrai si un proche avait créé ce profil et que la personne vient de le récupérer. */
       claimed?: boolean;
+      /** Demandes de lien en attente de sa réponse (profil tout juste récupéré). */
+      pendingRequests?: number;
     };
 
 export type NotificationPerson = {
@@ -150,6 +152,7 @@ export type NotificationPerson = {
   birthCountry?: string | null;
   ethnicity?: string | null;
   photoUrl?: string | null;
+  gender?: string | null;
 };
 
 export type NotificationsPayload = {

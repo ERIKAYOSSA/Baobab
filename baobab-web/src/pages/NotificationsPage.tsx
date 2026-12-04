@@ -26,6 +26,7 @@ import {
 import { tr } from "../lib/i18n/I18nProvider";
 import { hasReply, readSeen, replyKey, writeSeen, type MyRequest } from "../lib/notificationsSeen";
 import { subscribeChat } from "../lib/chatStream";
+import { PushPrompt } from "../components/PushPrompt";
 const demoItems = [
   {
     type: "link",
@@ -154,6 +155,8 @@ export function NotificationsPage() {
           </p>
         )}
       </header>
+
+      <PushPrompt />
 
       {loading && (
         <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
@@ -409,26 +412,67 @@ const fullName = (p: NotificationPerson | null | undefined): string =>
 const placeOf = (p: NotificationPerson | null | undefined): string =>
   p ? [p.birthCity ?? p.village, p.birthCountry].filter(Boolean).join(", ") : "";
 
-function nameFor(p: NotificationPerson | null | undefined, meId?: string): string {
-  const name = fullName(p) || tr("une personne");
-  return p && meId && p.id === meId ? `${name}${tr(" (toi)")}` : name;
+function nameFor(p: NotificationPerson | null | undefined): string {
+  return fullName(p) || tr("une personne");
 }
 
-/** Phrase claire : « Kofi Mensah est le père de Ama Mensah ». */
+type Gender = "m" | "f" | "";
+const genderOf = (p: NotificationPerson | null | undefined): Gender =>
+  p?.gender === "male" ? "m" : p?.gender === "female" ? "f" : "";
+
+/**
+ * Phrase claire, du point de vue de celui qui lit :
+ *  - si c'est moi la personne visée : « Brigitte Tsimi est ta sœur » (genre de Brigitte pris en compte) ;
+ *  - sinon : « Brigitte Tsimi est la sœur de Mirabel Gênant ».
+ * `from` est <type> de `to` (ex. FATHER_OF : from est le père de to).
+ */
 function relationSentence(
   type: string,
   from: NotificationPerson | null | undefined,
   to: NotificationPerson | null | undefined,
   meId?: string,
 ): string {
-  const vars = { from: nameFor(from, meId), to: nameFor(to, meId) };
+  const iAmTo = Boolean(meId && to && to.id === meId);
+  const iAmFrom = Boolean(meId && from && from.id === meId);
+
+  // L'autre personne (celle qui n'est pas moi) et son rôle par rapport à moi.
+  if (iAmTo || iAmFrom) {
+    const other = iAmTo ? from : to;
+    const name = nameFor(other);
+    const g = genderOf(other);
+    // Ce que « other » est pour moi, selon que je suis la cible (to) ou la source (from).
+    if (type === "FATHER_OF" || type === "MOTHER_OF" || type === "PARENT_OF") {
+      if (iAmTo) return g === "f" ? tr("{name} est ta mère", { name }) : g === "m" ? tr("{name} est ton père", { name }) : type === "MOTHER_OF" ? tr("{name} est ta mère", { name }) : type === "FATHER_OF" ? tr("{name} est ton père", { name }) : tr("{name} est ton parent", { name });
+      return g === "f" ? tr("{name} est ta fille", { name }) : g === "m" ? tr("{name} est ton fils", { name }) : tr("{name} est ton enfant", { name });
+    }
+    if (type === "SIBLING_OF" || type === "FULL_SIBLING_OF" || type === "HALF_SIBLING_OF") {
+      return g === "f" ? tr("{name} est ta sœur", { name }) : g === "m" ? tr("{name} est ton frère", { name }) : tr("{name} est ton frère ou ta sœur", { name });
+    }
+    if (type === "HUSBAND_OF" || type === "WIFE_OF" || type === "MARRIED_TO") {
+      // HUSBAND_OF : from est le mari ; WIFE_OF : from est l'épouse.
+      const otherIsHusband = iAmTo ? type === "HUSBAND_OF" : type === "WIFE_OF";
+      const otherIsWife = iAmTo ? type === "WIFE_OF" : type === "HUSBAND_OF";
+      if (otherIsHusband || (type === "MARRIED_TO" && g === "m")) return tr("{name} est ton mari", { name });
+      if (otherIsWife || (type === "MARRIED_TO" && g === "f")) return tr("{name} est ton épouse", { name });
+      return tr("{name} est ton conjoint ou ta conjointe", { name });
+    }
+    if (type === "CO_WIFE_OF") return tr("{name} est ta co-épouse", { name });
+  }
+
+  // Phrase à la troisième personne (je ne suis pas concerné), avec le genre de la source.
+  const vars = { from: nameFor(from), to: nameFor(to) };
+  const g = genderOf(from);
   switch (type) {
     case "FATHER_OF":
       return tr("{from} est le père de {to}", vars);
     case "MOTHER_OF":
       return tr("{from} est la mère de {to}", vars);
     case "PARENT_OF":
-      return tr("{from} est un parent de {to}", vars);
+      return g === "f"
+        ? tr("{from} est la mère de {to}", vars)
+        : g === "m"
+          ? tr("{from} est le père de {to}", vars)
+          : tr("{from} est un parent de {to}", vars);
     case "HUSBAND_OF":
       return tr("{from} est le mari de {to}", vars);
     case "WIFE_OF":
@@ -438,7 +482,13 @@ function relationSentence(
     case "CO_WIFE_OF":
       return tr("{from} est la co-épouse de {to}", vars);
     case "SIBLING_OF":
-      return tr("{from} est le frère ou la sœur de {to}", vars);
+    case "FULL_SIBLING_OF":
+    case "HALF_SIBLING_OF":
+      return g === "f"
+        ? tr("{from} est la sœur de {to}", vars)
+        : g === "m"
+          ? tr("{from} est le frère de {to}", vars)
+          : tr("{from} est le frère ou la sœur de {to}", vars);
     default:
       return tr("{from} est lié(e) à {to} ({type})", { ...vars, type });
   }

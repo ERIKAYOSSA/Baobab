@@ -5,7 +5,7 @@ import { listPendingForApprover } from "./familyApproval";
  * Une personne nommée dans une demande (ex. une mère ajoutée par son enfant avant d'avoir un compte)
  * doit pouvoir la voir et la confirmer dès qu'elle a un compte actif.
  */
-async function attachPartyApprovals(session: Session, personId: string) {
+export async function attachPartyApprovals(session: Session, personId: string) {
   await session.run(
     `
     MATCH (me:Person {id: $personId})
@@ -85,7 +85,8 @@ export async function getNotifications(session: Session, personId: string) {
           birthCity: (p.birthCity as string) ?? null,
           birthCountry: (p.birthCountry as string) ?? null,
           ethnicity: (p.ethnicity as string) ?? null,
-          photoUrl: (p.photoUrl as string) ?? null
+          photoUrl: (p.photoUrl as string) ?? null,
+          gender: (p.gender as string) ?? null
         }
       : null;
 

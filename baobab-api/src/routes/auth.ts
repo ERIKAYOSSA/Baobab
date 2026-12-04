@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { attachPartyApprovals } from "../services/notifications";
 import type { Session } from "neo4j-driver";
 import bcrypt from "bcryptjs";
 import { getDriver } from "../db/neo4j";
@@ -126,8 +127,22 @@ authRouter.post("/verify-otp", async (req, res) => {
       if (pending.records.length > 0) {
         const claimed = pending.records[0].get("p").properties as Record<string, unknown>;
         consumeOtp(phone);
+        // Dès la récupération du profil : toutes les demandes qui la concernent lui sont adressées,
+        // elle les voit tout de suite (notifications + arbre provisoire).
+        await attachPartyApprovals(session, claimed.id as string);
+        const waiting = await session.run(
+          `
+          MATCH (:Person {id: $id})-[a:MUST_APPROVE]->(req:RelationshipRequest {status: "pending"})
+          WHERE a.status = "pending"
+          RETURN count(DISTINCT req) AS n
+          `,
+          { id: claimed.id }
+        );
+        const raw = waiting.records[0]?.get("n");
+        const pendingRequests =
+          typeof raw === "object" && raw !== null && "low" in raw ? (raw as { low: number }).low : Number(raw ?? 0);
         const data = await issueSession(session, claimed);
-        return res.json({ ok: true, data: { ...data, claimed: true } });
+        return res.json({ ok: true, data: { ...data, claimed: true, pendingRequests } });
       }
 
       consumeOtp(phone);

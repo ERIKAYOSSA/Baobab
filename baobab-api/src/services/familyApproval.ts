@@ -3,6 +3,7 @@ import { Session } from "neo4j-driver";
 import type { UserRelationshipType } from "../schemas/relationship";
 import { syncConsanguinityRelationships } from "./consanguinitySync";
 import { pushToPeople } from "./chatStream";
+import { pushRequestEvent } from "./push";
 
 const FAMILY_GRAPH_RELS =
   "PARENT_OF|FATHER_OF|MOTHER_OF|HUSBAND_OF|WIFE_OF|MARRIED_TO|CO_WIFE_OF|SIBLING_OF|FULL_SIBLING_OF|HALF_SIBLING_OF|COUSIN_OF";
@@ -448,6 +449,7 @@ export async function createRelationshipRequest(
 
   // Les approbateurs connectés voient la demande apparaître aussitôt.
   pushToPeople(requiredApprovers, "notify", { kind: "approval_required", requestId });
+  pushRequestEvent(requiredApprovers, "approval_required");
 
   return { requestId, status: "pending", requiredApprovers, autoApproved: false, appellation };
 }
@@ -732,6 +734,12 @@ export async function decideOnRequest(
         status: outcome.status,
         finalized: outcome.finalized
       });
+      // Téléphone verrouillé : le demandeur est prévenu par notification push.
+      const requesterId = rec.get("requesterId") as string;
+      if (requesterId && requesterId !== approverId) {
+        if (outcome.status === "approved" && outcome.finalized) pushRequestEvent([requesterId], "accepted");
+        else if (outcome.status === "rejected") pushRequestEvent([requesterId], "rejected");
+      }
     }
   } catch {
     /* le vote est déjà enregistré : l'envoi en direct est facultatif */

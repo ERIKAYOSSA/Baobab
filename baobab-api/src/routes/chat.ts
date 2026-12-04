@@ -6,6 +6,7 @@ import { getDriver } from "../db/neo4j";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth";
 import { autoRelationshipTypes, userRelationshipTypes } from "../schemas/relationship";
 import { consumeStreamTicket, issueStreamTicket, pushToPeople, registerStream } from "../services/chatStream";
+import { pushChatMessage } from "../services/push";
 
 const chatRouter = Router();
 
@@ -340,10 +341,16 @@ async function postMessage(
     `MATCH (p:Person)-[:IN_CHAT]->(:Conversation {id: $id}) RETURN p.id AS id`,
     { id: conversationId }
   );
-  pushToPeople(
-    members.records.map((m) => m.get("id") as string),
-    "chat",
-    { conversationId, message }
+  const memberIds = members.records.map((m) => m.get("id") as string);
+  pushToPeople(memberIds, "chat", { conversationId, message });
+  // Téléphone verrouillé / application fermée : notification push (sauf pour l'expéditeur).
+  const preview =
+    kind === "call" ? "📞" : kind === "meeting" ? `📅 ${message.text}` : message.text;
+  pushChatMessage(
+    memberIds.filter((id) => id !== me),
+    conversationId,
+    message.senderName ?? "",
+    preview
   );
   return message;
 }
