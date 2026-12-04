@@ -6,7 +6,7 @@ import { personsRouter } from "./routes/persons";
 import { relationshipsRouter } from "./routes/relationships";
 import { relationshipRequestsRouter } from "./routes/relationshipRequests";
 import { authRouter } from "./routes/auth";
-import { notificationsRouter } from "./routes/notifications";
+import { notificationsRouter } from "./routes/notificatns";
 import { adminRouter } from "./routes/admin";
 import { chatRouter } from "./routes/chat";
 import { pushRouter } from "./routes/push";
@@ -18,6 +18,7 @@ const allowedOrigins = (process.env.CORS_ORIGIN ?? "")
   .split(",")
   .map((o) => o.trim().replace(/\/$/, ""))
   .filter(Boolean);
+
 app.use(cors(allowedOrigins.length > 0 ? { origin: allowedOrigins } : undefined));
 app.use(express.json({ limit: "2mb" }));
 

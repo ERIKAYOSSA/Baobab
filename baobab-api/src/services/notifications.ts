@@ -1,5 +1,6 @@
 import { Session } from "neo4j-driver";
 import { listPendingForApprover } from "./familyApproval";
+import { listSuggestions } from "./linkSuggestions";
 
 /**
  * Une personne nommée dans une demande (ex. une mère ajoutée par son enfant avant d'avoir un compte)
@@ -25,6 +26,7 @@ export async function attachPartyApprovals(session: Session, personId: string) {
 export async function getNotifications(session: Session, personId: string) {
   await attachPartyApprovals(session, personId);
   const pendingApprovals = await listPendingForApprover(session, personId);
+  const linkSuggestions = await listSuggestions(session, personId).catch(() => []);
 
   const myRequests = await session.run(
     `
@@ -91,6 +93,7 @@ export async function getNotifications(session: Session, personId: string) {
       : null;
 
   return {
+    linkSuggestions,
     pendingApprovals: pendingApprovals.map((item) => ({
       type: "approval_required" as const,
       requestId: item.request.id as string,
@@ -125,6 +128,7 @@ export async function getNotifications(session: Session, personId: string) {
     })),
     summary: {
       pendingApprovalsCount: pendingApprovals.length,
+      suggestionsCount: linkSuggestions.length,
       myPendingRequestsCount: myRows.filter(({ req }) => req.status === "pending").length
     }
   };

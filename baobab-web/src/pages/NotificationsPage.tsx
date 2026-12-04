@@ -17,6 +17,8 @@ import { useLinkRequests, resolveLinkRequest, statusLabel, type LinkStatus } fro
 import { useAuth } from "../lib/auth/AuthProvider";
 import {
   ApiError,
+  acceptLinkSuggestion,
+  dismissLinkSuggestion,
   decideRequest,
   getNotifications,
   type NotificationPerson,
@@ -133,6 +135,25 @@ export function NotificationsPage() {
       )
     : [];
 
+  const [suggestionBusy, setSuggestionBusy] = useState<string | null>(null);
+
+  const onSuggestion = async (id: string, accept: boolean) => {
+    setSuggestionBusy(id);
+    try {
+      if (accept) {
+        const r = await acceptLinkSuggestion(id);
+        toast.success(r.message ?? tr("Demande de lien envoyée à la famille."));
+      } else {
+        await dismissLinkSuggestion(id);
+      }
+      await load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : tr("Action impossible"));
+    } finally {
+      setSuggestionBusy(null);
+    }
+  };
+
   const onDecide = async (requestId: string, decision: "approved" | "rejected") => {
     if (!person) return;
     try {
@@ -166,6 +187,45 @@ export function NotificationsPage() {
 
       {payload && (
         <>
+          {(payload.linkSuggestions ?? []).length > 0 && (
+            <section className="px-3 pt-3">
+              <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {tr("Suggestions de liens")} ({payload.linkSuggestions?.length})
+              </h2>
+              <ul className="space-y-3">
+                {(payload.linkSuggestions ?? []).map((s) => (
+                  <li key={s.id} className="rounded-2xl border border-primary/30 bg-card p-3">
+                    <div className="flex items-center gap-3">
+                      <PersonAvatar person={s.subject} />
+                      <p className="min-w-0 flex-1 text-sm leading-snug text-foreground">{s.title}</p>
+                      <span className="shrink-0 text-[11px] text-muted-foreground">{formatWhen(s.createdAt)}</span>
+                    </div>
+                    <p className="mt-3 text-sm font-semibold text-foreground">{s.question}</p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {tr("Si tu réponds oui, ta demande de lien est envoyée à la famille pour validation.")}
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        disabled={suggestionBusy === s.id}
+                        onClick={() => void onSuggestion(s.id, true)}
+                        className="min-h-11 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
+                      >
+                        {tr("Oui, c'est le cas")}
+                      </button>
+                      <button
+                        disabled={suggestionBusy === s.id}
+                        onClick={() => void onSuggestion(s.id, false)}
+                        className="min-h-11 rounded-lg border border-border bg-background px-3 text-xs font-medium disabled:opacity-60"
+                      >
+                        {tr("Non")}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {payload.pendingApprovals.length > 0 && (
             <section className="px-3 pt-3">
               <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

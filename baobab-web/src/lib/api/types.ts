@@ -155,7 +155,22 @@ export type NotificationPerson = {
   gender?: string | null;
 };
 
+/** « Ton frère a ajouté Jean : est-il aussi ton père ? » — suggestion de lien envoyée par un proche. */
+export type LinkSuggestion = {
+  type: "link_suggestion";
+  id: string;
+  title: string;
+  question: string;
+  relationshipType: string;
+  fromPersonId: string;
+  toPersonId: string;
+  subject: NotificationPerson | null;
+  via: NotificationPerson | null;
+  createdAt: string | null;
+};
+
 export type NotificationsPayload = {
+  linkSuggestions?: LinkSuggestion[];
   pendingApprovals: Array<{
     type: "approval_required";
     requestId: string;
@@ -192,6 +207,7 @@ export type NotificationsPayload = {
   }>;
   summary: {
     pendingApprovalsCount: number;
+    suggestionsCount?: number;
     myPendingRequestsCount: number;
   };
 };

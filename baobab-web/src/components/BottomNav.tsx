@@ -42,7 +42,9 @@ export function BottomNav() {
           if (cancelled) return;
           // Demandes à approuver + réponses à mes demandes pas encore vues.
           setPendingCount(
-            (res.data.summary.pendingApprovalsCount ?? 0) + countUnseenReplies(res.data.myRequests),
+            (res.data.summary.pendingApprovalsCount ?? 0) +
+              (res.data.summary.suggestionsCount ?? 0) +
+              countUnseenReplies(res.data.myRequests),
           );
         })
         .catch(() => {
@@ -73,9 +75,16 @@ export function BottomNav() {
       if (event.type === "notify") {
         void getNotifications()
           .then((res) =>
-            setPendingCount((res.data.summary.pendingApprovalsCount ?? 0) + countUnseenReplies(res.data.myRequests)),
+            setPendingCount(
+              (res.data.summary.pendingApprovalsCount ?? 0) +
+                (res.data.summary.suggestionsCount ?? 0) +
+                countUnseenReplies(res.data.myRequests),
+            ),
           )
           .catch(() => undefined);
+        if (event.kind === "link_suggestion") {
+          toast(tr("Un proche a peut-être un lien avec toi"), { description: tr("Ouvre tes notifications pour répondre.") });
+        }
         if (event.kind === "approval_required") {
           toast(tr("Nouvelle demande de lien"), { description: tr("Ouvre tes notifications pour répondre.") });
         } else if (event.kind === "request_updated" && event.status === "approved" && event.finalized) {

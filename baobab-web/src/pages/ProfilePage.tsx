@@ -4,6 +4,7 @@ import {
   Crown,
   Settings,
   Camera,
+  ImagePlus,
   UserPlus,
   Copy,
   Trash2,
@@ -106,6 +107,8 @@ export function ProfilePage() {
   const { t, locale, setLocale } = useI18n();
   const { person, isAuthenticated, useMocks, clearSession, updateLocalPerson, setSession } = useAuth();
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pinBusy, setPinBusy] = useState(false);
@@ -165,6 +168,26 @@ export function ProfilePage() {
     } finally {
       setPhotoBusy(false);
       if (photoInputRef.current) photoInputRef.current.value = "";
+      if (galleryInputRef.current) galleryInputRef.current.value = "";
+    }
+  };
+
+  const onRemovePhoto = async () => {
+    if (!person) return;
+    setPhotoMenuOpen(false);
+    setPhotoBusy(true);
+    try {
+      if (useMocks) {
+        updateLocalPerson({ ...person, photoUrl: null });
+      } else {
+        const res = await updatePerson(person.id, { photoUrl: null });
+        updateLocalPerson(res.data);
+      }
+      toast.success(tr("Photo de profil supprimée"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Impossible de supprimer la photo");
+    } finally {
+      setPhotoBusy(false);
     }
   };
 
@@ -228,19 +251,64 @@ export function ProfilePage() {
                 <span className="font-display text-3xl font-semibold">{initials}</span>
               )}
             </div>
+            {/* Galerie : sans « capture », le téléphone ouvre la bibliothèque de photos. */}
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                setPhotoMenuOpen(false);
+                void onPickPhoto(e.target.files?.[0] ?? null);
+              }}
+            />
+            {/* Appareil photo (selfie). */}
             <input
               ref={photoInputRef}
               type="file"
               accept="image/*"
               capture="user"
               className="hidden"
-              onChange={(e) => void onPickPhoto(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                setPhotoMenuOpen(false);
+                void onPickPhoto(e.target.files?.[0] ?? null);
+              }}
             />
+            {photoMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setPhotoMenuOpen(false)} />
+                <div className="absolute left-1/2 top-full z-40 mt-2 w-56 -translate-x-1/2 overflow-hidden rounded-2xl border border-border bg-card text-left shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => galleryInputRef.current?.click()}
+                    className="flex w-full items-center gap-2 px-4 py-3 text-sm text-foreground active:bg-muted"
+                  >
+                    <ImagePlus className="h-4 w-4" /> {tr("Choisir dans la galerie")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="flex w-full items-center gap-2 border-t border-border px-4 py-3 text-sm text-foreground active:bg-muted"
+                  >
+                    <Camera className="h-4 w-4" /> {tr("Prendre une photo")}
+                  </button>
+                  {photoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => void onRemovePhoto()}
+                      className="flex w-full items-center gap-2 border-t border-border px-4 py-3 text-sm text-destructive active:bg-muted"
+                    >
+                      <Trash2 className="h-4 w-4" /> {tr("Supprimer la photo")}
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
             <button
               type="button"
               aria-label={tr("Changer la photo")}
               disabled={photoBusy}
-              onClick={() => photoInputRef.current?.click()}
+              onClick={() => setPhotoMenuOpen((v) => !v)}
               className="absolute -bottom-1 right-0 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-foreground ring-2 ring-background disabled:opacity-60"
             >
               {photoBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}

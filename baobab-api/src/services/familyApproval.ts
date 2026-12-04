@@ -4,6 +4,7 @@ import type { UserRelationshipType } from "../schemas/relationship";
 import { syncConsanguinityRelationships } from "./consanguinitySync";
 import { pushToPeople } from "./chatStream";
 import { pushRequestEvent } from "./push";
+import { suggestToRelatives } from "./linkSuggestions";
 
 const FAMILY_GRAPH_RELS =
   "PARENT_OF|FATHER_OF|MOTHER_OF|HUSBAND_OF|WIFE_OF|MARRIED_TO|CO_WIFE_OF|SIBLING_OF|FULL_SIBLING_OF|HALF_SIBLING_OF|COUSIN_OF";
@@ -275,6 +276,8 @@ export async function createConfirmedRelationship(
   );
 
 const consanguinity = await syncConsanguinityRelationships(session);
+  // Les proches déjà liés à l'un des deux reçoivent la question « est-ce aussi ton père / ta sœur… ? ».
+  await suggestToRelatives(session, type, fromPersonId, toPersonId);
   return { consanguinity };
 }
 

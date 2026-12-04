@@ -1,24 +1,52 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarPlus, Loader2, LogOut, Phone, Send, Users, Video, X } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Loader2, LogOut, Phone, Send, Trash2, UserMinus, Users, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../lib/auth/AuthProvider";
 import { tr } from "../lib/i18n/I18nProvider";
 import {
   ApiError,
+  deleteConversation,
+  deleteMessage,
+  getConversationRelations,
   getMessages,
   leaveConversation,
   markConversationRead,
+  removeGroupMember,
   listConversations,
   scheduleMeeting,
   sendMessage,
   startCall,
   type ChatConversation,
   type ChatMessage,
+  type Kin,
 } from "../lib/api";
 import { subscribeChat } from "../lib/chatStream";
 import { conversationTitle } from "../pages/ChatPage";
+
+/** Couleur de la petite étiquette de parenté (une couleur par type de lien). */
+const KIN_STYLE: Record<string, string> = {
+  parent: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+  grandparent: "bg-purple-500/15 text-purple-700 dark:text-purple-300",
+  child: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  sibling: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  uncle: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  nephew: "bg-teal-500/15 text-teal-700 dark:text-teal-300",
+  cousin: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
+  spouse: "bg-pink-500/15 text-pink-700 dark:text-pink-300",
+  inlaw: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300",
+  other: "bg-muted text-muted-foreground",
+};
+
+function KinBadge({ kin }: { kin?: Kin }) {
+  if (!kin) return null;
+  return (
+    <span className={`rounded-full px-1.5 py-px text-[9px] font-medium leading-4 ${KIN_STYLE[kin.group] ?? KIN_STYLE.other}`}>
+      {kin.label}
+    </span>
+  );
+}
 
 const clock = (iso: string) => {
   const d = new Date(iso);
@@ -44,6 +72,10 @@ export function ConversationPage() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [relations, setRelations] = useState<Record<string, Kin>>({});
+  const [activeMsg, setActiveMsg] = useState<string | null>(null);
+  const askedRelations = useRef<Set<string>>(new Set());
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const lastAt = useRef<string | undefined>(undefined);
   const myName = person ? `${person.firstName} ${person.lastName}` : "";
@@ -82,6 +114,20 @@ export function ConversationPage() {
       if (event.type === "message" && event.conversationId === id) {
         merge([event.message]);
         if (event.message.senderId !== person?.id) void markConversationRead(id).catch(() => undefined);
+      } else if (event.type === "update" && event.conversationId === id) {
+        if (event.action === "message_deleted" && event.messageId) {
+          setMessages((cur) => cur.filter((m) => m.id !== event.messageId));
+        } else if (event.action === "member_removed") {
+          if (event.personId === person?.id) {
+            toast.message(tr("Tu as été retiré de ce groupe"));
+            navigate("/chat", { replace: true });
+          } else {
+            setConv((c) => (c ? { ...c, members: c.members.filter((x) => x.id !== event.personId) } : c));
+          }
+        } else if (event.action === "conversation_deleted") {
+          toast.message(tr("Ce groupe a été supprimé"));
+          navigate("/chat", { replace: true });
+        }
       } else if (event.type === "open") {
         // (Re)connexion : on rattrape ce qui a pu arriver entre-temps.
         getMessages(id, lastAt.current)
@@ -101,7 +147,20 @@ export function ConversationPage() {
       unsubscribe();
       window.clearInterval(fallback);
     };
-  }, [id, isAuthenticated, useMocks, merge, person?.id]);
+  }, [id, isAuthenticated, useMocks, merge, person?.id, navigate]);
+
+  // Lien de parenté : chargé une fois, puis rechargé si un nouvel expéditeur apparaît.
+  useEffect(() => {
+    if (useMocks || !isAuthenticated || !id || conv?.type !== "group") return;
+    const unknown = messages.map((m) => m.senderId).filter((s) => s !== person?.id && !askedRelations.current.has(s));
+    const firstLoad = askedRelations.current.size === 0 && loaded;
+    if (unknown.length === 0 && !firstLoad) return;
+    unknown.forEach((s) => askedRelations.current.add(s));
+    askedRelations.current.add("__loaded__");
+    getConversationRelations(id)
+      .then((r) => setRelations(r.data))
+      .catch(() => undefined);
+  }, [messages, loaded, conv?.type, id, isAuthenticated, useMocks, person?.id]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -129,6 +188,40 @@ export function ConversationPage() {
       joinCall(r.data, myName);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : tr("Impossible de lancer l'appel"));
+    }
+  };
+
+  const isAdmin = conv?.myRole === "admin";
+
+  const removeMessage = async (messageId: string) => {
+    try {
+      await deleteMessage(id, messageId);
+      setMessages((cur) => cur.filter((m) => m.id !== messageId));
+      setActiveMsg(null);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : tr("Suppression impossible"));
+    }
+  };
+
+  const removeMember = async (personId: string, name: string) => {
+    if (!window.confirm(tr("Retirer {name} du groupe ?", { name }))) return;
+    try {
+      await removeGroupMember(id, personId);
+      setConv((c) => (c ? { ...c, members: c.members.filter((x) => x.id !== personId) } : c));
+      toast.success(tr("Membre retiré"));
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : tr("Action impossible"));
+    }
+  };
+
+  const removeGroup = async () => {
+    if (!window.confirm(tr("Supprimer ce groupe et tous ses messages pour tout le monde ?"))) return;
+    try {
+      await deleteConversation(id);
+      toast.success(tr("Groupe supprimé"));
+      navigate("/chat", { replace: true });
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : tr("Action impossible"));
     }
   };
 
@@ -173,8 +266,8 @@ export function ConversationPage() {
           <CalendarPlus className="h-5 w-5" />
         </button>
         {conv?.type === "group" && (
-          <button onClick={() => void leave()} aria-label={tr("Quitter la discussion")} className="flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground">
-            <LogOut className="h-5 w-5" />
+          <button onClick={() => setMembersOpen(true)} aria-label={tr("Membres du groupe")} className="flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground">
+            <Users className="h-5 w-5" />
           </button>
         )}
       </header>
@@ -221,20 +314,36 @@ export function ConversationPage() {
               </div>
             );
           }
+          const canDelete = mine || (conv?.type === "group" && isAdmin);
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div
+                onClick={() => canDelete && setActiveMsg((cur) => (cur === m.id ? null : m.id))}
                 className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${
                   mine ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md border border-border bg-card"
                 }`}
               >
                 {!mine && conv?.type === "group" && (
-                  <p className="mb-0.5 text-[11px] font-semibold text-primary">{who}</p>
+                  <p className="mb-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-primary">
+                    {who}
+                    <KinBadge kin={relations[m.senderId]} />
+                  </p>
                 )}
                 <p className="whitespace-pre-wrap break-words">{m.text}</p>
                 <p className={`mt-0.5 text-right text-[10px] ${mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
                   {clock(m.createdAt)}
                 </p>
+                {activeMsg === m.id && canDelete && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void removeMessage(m.id);
+                    }}
+                    className={`mt-1 flex items-center gap-1 text-[11px] font-semibold ${mine ? "text-primary-foreground" : "text-destructive"}`}
+                  >
+                    <Trash2 className="h-3 w-3" /> {tr("Supprimer le message")}
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -273,6 +382,19 @@ export function ConversationPage() {
         </button>
       </form>
 
+      {membersOpen && conv && (
+        <MembersSheet
+          conv={conv}
+          meId={person?.id}
+          isAdmin={isAdmin}
+          relations={relations}
+          onClose={() => setMembersOpen(false)}
+          onRemove={(pid, name) => void removeMember(pid, name)}
+          onLeave={() => void leave()}
+          onDeleteGroup={() => void removeGroup()}
+        />
+      )}
+
       {meetingOpen && (
         <MeetingSheet
           onClose={() => setMeetingOpen(false)}
@@ -285,6 +407,88 @@ export function ConversationPage() {
         />
       )}
     </div>
+  );
+}
+
+function MembersSheet({
+  conv,
+  meId,
+  isAdmin,
+  relations,
+  onClose,
+  onRemove,
+  onLeave,
+  onDeleteGroup,
+}: {
+  conv: ChatConversation;
+  meId?: string;
+  isAdmin: boolean;
+  relations: Record<string, Kin>;
+  onClose: () => void;
+  onRemove: (personId: string, name: string) => void;
+  onLeave: () => void;
+  onDeleteGroup: () => void;
+}) {
+  return createPortal(
+    <div translate="no" className="fixed inset-0 z-[100] flex items-end justify-center bg-black/40" onClick={onClose}>
+      <div
+        className="max-h-[80dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-border bg-background px-5 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] pt-4 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-display text-xl text-foreground">{tr("{n} membres", { n: conv.members.length })}</h2>
+          <button onClick={onClose} aria-label={tr("Fermer")} className="flex h-8 w-8 items-center justify-center rounded-full bg-muted">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <ul className="divide-y divide-border">
+          {conv.members.map((m) => {
+            const name = `${m.firstName} ${m.lastName}`.trim();
+            const isMe = m.id === meId;
+            return (
+              <li key={m.id} className="flex items-center gap-3 py-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                  {m.photoUrl ? <img src={m.photoUrl} alt="" className="h-full w-full object-cover" /> : (m.firstName[0] ?? "?")}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-foreground">
+                    <span className="truncate">{isMe ? tr("Toi") : name}</span>
+                    {m.role === "admin" && <span className="text-[10px] text-muted-foreground">{tr("admin")}</span>}
+                    {!isMe && <KinBadge kin={relations[m.id]} />}
+                  </p>
+                </div>
+                {isAdmin && !isMe && (
+                  <button
+                    onClick={() => onRemove(m.id, name)}
+                    aria-label={tr("Retirer du groupe")}
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-destructive active:bg-destructive/10"
+                  >
+                    <UserMinus className="h-4 w-4" />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-4 space-y-2">
+          <button
+            onClick={onLeave}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-border text-sm font-semibold text-foreground"
+          >
+            <LogOut className="h-4 w-4" /> {tr("Quitter le groupe")}
+          </button>
+          {isAdmin && (
+            <button
+              onClick={onDeleteGroup}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-destructive text-sm font-semibold text-white"
+            >
+              <Trash2 className="h-4 w-4" /> {tr("Supprimer le groupe")}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 

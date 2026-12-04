@@ -6,7 +6,14 @@ export type ChatPerson = {
   lastName: string;
   photoUrl?: string | null;
   village?: string | null;
+  role?: "admin" | "member" | string;
 };
+
+/** Lien de parenté avec moi, affiché à côté du nom dans les groupes. */
+export type KinGroup =
+  | "parent" | "grandparent" | "child" | "sibling" | "uncle" | "nephew"
+  | "cousin" | "spouse" | "inlaw" | "other";
+export type Kin = { label: string; group: KinGroup | string };
 
 export type ChatConversation = {
   id: string;
@@ -15,6 +22,7 @@ export type ChatConversation = {
   createdAt: string;
   members: ChatPerson[];
   unread: number;
+  myRole?: "admin" | "member" | string;
   last: { kind: string; text: string; senderId: string; createdAt: string } | null;
 };
 
@@ -71,6 +79,18 @@ export const scheduleMeeting = (id: string, title: string, startsAt: string, aud
 
 export const leaveConversation = (id: string) =>
   apiRequest<{ ok: true }>(`/chat/conversations/${id}/leave`, { method: "POST", auth: true });
+
+export const getConversationRelations = (id: string) =>
+  apiRequest<Ok<Record<string, Kin>>>(`/chat/conversations/${id}/relations`, { auth: true });
+
+export const deleteMessage = (id: string, messageId: string) =>
+  apiRequest<{ ok: true }>(`/chat/conversations/${id}/messages/${messageId}`, { method: "DELETE", auth: true });
+
+export const removeGroupMember = (id: string, personId: string) =>
+  apiRequest<{ ok: true }>(`/chat/conversations/${id}/members/${personId}`, { method: "DELETE", auth: true });
+
+export const deleteConversation = (id: string) =>
+  apiRequest<{ ok: true }>(`/chat/conversations/${id}`, { method: "DELETE", auth: true });
 
 export const getChatStreamTicket = () =>
   apiRequest<Ok<{ ticket: string }>>("/chat/stream-ticket", { method: "POST", auth: true });

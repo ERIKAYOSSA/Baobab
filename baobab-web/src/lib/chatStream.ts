@@ -8,6 +8,13 @@ import { getChatStreamTicket, type ChatMessage } from "../lib/api";
 export type ChatStreamEvent =
   | { type: "open" }
   | { type: "message"; conversationId: string; message: ChatMessage }
+  | {
+      type: "update";
+      conversationId: string;
+      action: "message_deleted" | "member_removed" | "conversation_deleted";
+      messageId?: string;
+      personId?: string;
+    }
   | { type: "notify"; kind: "approval_required" | "request_updated" | string; requestId?: string; status?: string; finalized?: boolean };
 
 type Listener = (event: ChatStreamEvent) => void;
@@ -55,6 +62,19 @@ async function connect() {
         emit({ type: "message", conversationId: payload.conversationId, message: payload.message });
       } catch {
         /* message illisible : ignoré */
+      }
+    });
+    es.addEventListener("chat_update", (ev) => {
+      try {
+        const payload = JSON.parse((ev as MessageEvent<string>).data) as {
+          conversationId: string;
+          action: "message_deleted" | "member_removed" | "conversation_deleted";
+          messageId?: string;
+          personId?: string;
+        };
+        emit({ type: "update", ...payload });
+      } catch {
+        /* événement illisible : ignoré */
       }
     });
     es.addEventListener("notify", (ev) => {

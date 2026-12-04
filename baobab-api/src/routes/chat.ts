@@ -166,10 +166,10 @@ chatRouter.get("/conversations", async (req: AuthenticatedRequest, res) => {
       }
       CALL {
         WITH c
-        MATCH (p:Person)-[:IN_CHAT]->(c)
-        RETURN collect({ id: p.id, firstName: p.firstName, lastName: p.lastName, photoUrl: p.photoUrl }) AS members
+        MATCH (p:Person)-[pm:IN_CHAT]->(c)
+        RETURN collect({ id: p.id, firstName: p.firstName, lastName: p.lastName, photoUrl: p.photoUrl, role: coalesce(pm.role, "member") }) AS members
       }
-      RETURN c, last, unread, members,
+      RETURN c, last, unread, members, mem.role AS myRole,
              toString(last.createdAt) AS lastAt,
              toString(c.createdAt) AS createdAtIso
       ORDER BY coalesce(last.createdAt, c.createdAt) DESC
@@ -185,6 +185,7 @@ chatRouter.get("/conversations", async (req: AuthenticatedRequest, res) => {
         name: (c.name as string) ?? null,
         createdAt: rec.get("createdAtIso") as string,
         members: rec.get("members") as Array<Record<string, unknown>>,
+        myRole: (rec.get("myRole") as string) ?? "member",
         unread: toNum(rec.get("unread")),
         last: last
           ? {
@@ -457,6 +458,17 @@ chatRouter.post("/conversations/:id/leave", async (req: ChatRequest, res) => {
   try {
     if (!(await isMember(session, me, id))) return fail(res, 404, "Conversation not found");
     await session.run(`MATCH (:Person {id: $me})-[mem:IN_CHAT]->(:Conversation {id: $id}) DELETE mem`, { me, id });
+    // Groupe sans administrateur : le plus ancien membre restant le devient.
+    await session.run(
+      `
+      MATCH (c:Conversation {id: $id, type: "group"})
+      WHERE NOT EXISTS { MATCH (:Person)-[a:IN_CHAT]->(c) WHERE a.role = "admin" }
+      MATCH (p:Person)-[mem:IN_CHAT]->(c)
+      WITH mem ORDER BY mem.lastReadAt ASC LIMIT 1
+      SET mem.role = "admin"
+      `,
+      { id }
+    );
     // Plus aucun membre : on supprime la conversation et ses messages.
     await session.run(
       `
@@ -470,6 +482,274 @@ chatRouter.post("/conversations/:id/leave", async (req: ChatRequest, res) => {
     res.json({ ok: true });
   } catch (error) {
     fail(res, 500, error instanceof Error ? error.message : "Failed to leave conversation");
+  } finally {
+    await session.close();
+  }
+});
+
+// ---------- Lien de parenté avec moi (affiché à côté du nom dans les groupes) ----------
+type Kin = { label: string; group: string };
+const PARENT_LINKS = "FATHER_OF|MOTHER_OF|PARENT_OF";
+const KIN_DEPTH = 6;
+
+/** Nom du lien (d1 = générations entre moi et l'ancêtre commun, d2 = entre l'autre personne et lui). */
+function kinNoun(d1: number, d2: number, halfOnly: boolean, f: boolean): { noun: string; group: string } | null {
+  const pick = (m: string, w: string) => (f ? w : m);
+  if (d1 === 0 && d2 === 0) return null;
+  if (d2 === 0) {
+    if (d1 === 1) return { noun: pick("père", "mère"), group: "parent" };
+    if (d1 === 2) return { noun: pick("grand-père", "grand-mère"), group: "grandparent" };
+    if (d1 === 3) return { noun: pick("arrière-grand-père", "arrière-grand-mère"), group: "grandparent" };
+    return { noun: "ancêtre", group: "grandparent" };
+  }
+  if (d1 === 0) {
+    if (d2 === 1) return { noun: pick("fils", "fille"), group: "child" };
+    if (d2 === 2) return { noun: pick("petit-fils", "petite-fille"), group: "child" };
+    if (d2 === 3) return { noun: pick("arrière-petit-fils", "arrière-petite-fille"), group: "child" };
+    return { noun: "descendant", group: "child" };
+  }
+  if (d1 === 1 && d2 === 1) {
+    return halfOnly
+      ? { noun: pick("demi-frère", "demi-sœur"), group: "sibling" }
+      : { noun: pick("frère", "sœur"), group: "sibling" };
+  }
+  if (d1 === 1) {
+    if (d2 === 2) return { noun: pick("neveu", "nièce"), group: "nephew" };
+    if (d2 === 3) return { noun: pick("petit-neveu", "petite-nièce"), group: "nephew" };
+    return { noun: pick("neveu éloigné", "nièce éloignée"), group: "nephew" };
+  }
+  if (d2 === 1) {
+    if (d1 === 2) return { noun: pick("oncle", "tante"), group: "uncle" };
+    if (d1 === 3) return { noun: pick("grand-oncle", "grand-tante"), group: "uncle" };
+    return { noun: pick("oncle éloigné", "tante éloignée"), group: "uncle" };
+  }
+  if (d1 === 2 && d2 === 2) return { noun: pick("cousin", "cousine"), group: "cousin" };
+  return { noun: pick("cousin éloigné", "cousine éloignée"), group: "cousin" };
+}
+
+const possessive = (noun: string, female: boolean) =>
+  `${female && !/^[aeiouyhàâéèêîôû]/i.test(noun) ? "ta" : "ton"} ${noun}`;
+
+/** Ancêtres (et la personne elle-même, distance 0) de chaque identifiant. */
+async function ancestorsOf(session: Session, ids: string[]): Promise<Map<string, Map<string, number>>> {
+  const out = new Map<string, Map<string, number>>();
+  if (ids.length === 0) return out;
+  const r = await session.run(
+    `
+    UNWIND $ids AS oid
+    MATCH p = (a:Person {id: oid})<-[:${PARENT_LINKS}*0..${KIN_DEPTH}]-(anc:Person)
+    RETURN oid, anc.id AS aid, min(length(p)) AS d
+    `,
+    { ids }
+  );
+  for (const rec of r.records) {
+    const oid = rec.get("oid") as string;
+    if (!out.has(oid)) out.set(oid, new Map());
+    out.get(oid)!.set(rec.get("aid") as string, toNum(rec.get("d")));
+  }
+  return out;
+}
+
+/** Ancêtre commun le plus proche entre deux personnes. */
+function closestCommon(a?: Map<string, number>, b?: Map<string, number>) {
+  if (!a || !b) return null;
+  let best: { d1: number; d2: number } | null = null;
+  let sharedParents = 0;
+  for (const [aid, d1] of a) {
+    const d2 = b.get(aid);
+    if (d2 === undefined) continue;
+    if (d1 === 1 && d2 === 1) sharedParents++;
+    if (!best || d1 + d2 < best.d1 + best.d2) best = { d1, d2 };
+  }
+  return best ? { ...best, halfOnly: best.d1 === 1 && best.d2 === 1 && sharedParents < 2 } : null;
+}
+
+async function getKinships(session: Session, me: string, ids: string[]): Promise<Record<string, Kin>> {
+  const targets = [...new Set(ids)].filter((id) => id !== me).slice(0, 200);
+  const out: Record<string, Kin> = {};
+  if (targets.length === 0) return out;
+
+  const spouseRows = await session.run(
+    `MATCH (:Person {id: $me})-[r:HUSBAND_OF|WIFE_OF|MARRIED_TO|CO_WIFE_OF]-(b:Person) RETURN b.id AS id, type(r) AS t`,
+    { me }
+  );
+  const spouseType = new Map<string, string>(spouseRows.records.map((x) => [x.get("id") as string, x.get("t") as string]));
+
+  const declaredRows = await session.run(
+    `
+    MATCH (:Person {id: $me})-[r:SIBLING_OF|FULL_SIBLING_OF|HALF_SIBLING_OF|COUSIN_OF]-(b:Person)
+    WHERE b.id IN $ids
+    RETURN b.id AS id, type(r) AS t
+    `,
+    { me, ids: targets }
+  );
+  const declared = new Map<string, string>(declaredRows.records.map((x) => [x.get("id") as string, x.get("t") as string]));
+
+  const genderRows = await session.run(`MATCH (p:Person) WHERE p.id IN $ids RETURN p.id AS id, p.gender AS g`, { ids: targets });
+  const gender = new Map<string, string | null>(genderRows.records.map((x) => [x.get("id") as string, x.get("g") as string | null]));
+
+  const anc = await ancestorsOf(session, [me, ...targets, ...spouseType.keys()]);
+
+  for (const id of targets) {
+    const f = gender.get(id) === "female";
+
+    const st = spouseType.get(id);
+    if (st) {
+      const noun = st === "CO_WIFE_OF" ? "co-épouse" : f ? "épouse" : "époux";
+      out[id] = { label: possessive(noun, f), group: "spouse" };
+      continue;
+    }
+
+    const common = closestCommon(anc.get(me), anc.get(id));
+    const k = common ? kinNoun(common.d1, common.d2, common.halfOnly, f) : null;
+    if (k) {
+      out[id] = { label: possessive(k.noun, f), group: k.group };
+      continue;
+    }
+
+    const d = declared.get(id);
+    if (d) {
+      const noun =
+        d === "COUSIN_OF"
+          ? f ? "cousine" : "cousin"
+          : d === "HALF_SIBLING_OF"
+            ? f ? "demi-sœur" : "demi-frère"
+            : f ? "sœur" : "frère";
+      out[id] = { label: possessive(noun, f), group: d === "COUSIN_OF" ? "cousin" : "sibling" };
+      continue;
+    }
+
+    // Famille par alliance : parent de mon conjoint ou de ma conjointe.
+    let inlaw = false;
+    for (const sid of spouseType.keys()) {
+      if (closestCommon(anc.get(sid), anc.get(id))) {
+        inlaw = true;
+        break;
+      }
+    }
+    out[id] = inlaw ? { label: "de ta belle-famille", group: "inlaw" } : { label: "de la famille", group: "other" };
+  }
+  return out;
+}
+
+chatRouter.get("/conversations/:id/relations", async (req: ChatRequest, res) => {
+  const me = req.auth!.personId;
+  const { id } = req.params;
+  const session = getDriver().session();
+  try {
+    if (!(await isMember(session, me, id))) return fail(res, 404, "Conversation not found");
+    const r = await session.run(
+      `
+      MATCH (c:Conversation {id: $id})
+      OPTIONAL MATCH (p:Person)-[:IN_CHAT]->(c)
+      WITH c, collect(DISTINCT p.id) AS memberIds
+      OPTIONAL MATCH (c)-[:HAS_MESSAGE]->(m:Message)
+      RETURN memberIds + collect(DISTINCT m.senderId) AS ids
+      `,
+      { id }
+    );
+    const ids = ((r.records[0]?.get("ids") as Array<string | null>) ?? []).filter((x): x is string => !!x);
+    res.json({ ok: true, data: await getKinships(session, me, ids) });
+  } catch (error) {
+    fail(res, 500, error instanceof Error ? error.message : "Failed to load relations");
+  } finally {
+    await session.close();
+  }
+});
+
+/** Prévient les membres qu'un message / un membre / un groupe a été supprimé (temps réel). */
+const notifyUpdate = (
+  personIds: string[],
+  payload: { conversationId: string; action: "message_deleted" | "member_removed" | "conversation_deleted"; messageId?: string; personId?: string }
+) => pushToPeople(personIds, "chat_update", payload);
+
+async function memberIdsOf(session: Session, id: string): Promise<string[]> {
+  const r = await session.run(`MATCH (p:Person)-[:IN_CHAT]->(:Conversation {id: $id}) RETURN p.id AS id`, { id });
+  return r.records.map((x) => x.get("id") as string);
+}
+
+/** Mon rôle dans la conversation (null si je n'en fais pas partie). */
+async function myChatRole(session: Session, me: string, id: string): Promise<{ role: string; type: string } | null> {
+  const r = await session.run(
+    `MATCH (:Person {id: $me})-[mem:IN_CHAT]->(c:Conversation {id: $id}) RETURN coalesce(mem.role, "member") AS role, c.type AS type`,
+    { me, id }
+  );
+  if (r.records.length === 0) return null;
+  return { role: r.records[0].get("role") as string, type: r.records[0].get("type") as string };
+}
+
+// ---------- Supprimer un message (le sien ; l'admin peut supprimer ceux des autres dans un groupe) ----------
+chatRouter.delete("/conversations/:id/messages/:messageId", async (req: AuthenticatedRequest & Request<{ id: string; messageId: string }>, res) => {
+  const me = req.auth!.personId;
+  const { id, messageId } = req.params;
+  const session = getDriver().session();
+  try {
+    const mine = await myChatRole(session, me, id);
+    if (!mine) return fail(res, 404, "Conversation not found");
+    const found = await session.run(
+      `MATCH (:Conversation {id: $id})-[:HAS_MESSAGE]->(m:Message {id: $mid}) RETURN m.senderId AS senderId`,
+      { id, mid: messageId }
+    );
+    if (found.records.length === 0) return fail(res, 404, "Message not found");
+    const isSender = found.records[0].get("senderId") === me;
+    const isGroupAdmin = mine.type === "group" && mine.role === "admin";
+    if (!isSender && !isGroupAdmin) return fail(res, 403, "You can only delete your own messages");
+    await session.run(`MATCH (m:Message {id: $mid, conversationId: $id}) DETACH DELETE m`, { id, mid: messageId });
+    notifyUpdate(await memberIdsOf(session, id), { conversationId: id, action: "message_deleted", messageId });
+    res.json({ ok: true });
+  } catch (error) {
+    fail(res, 500, error instanceof Error ? error.message : "Failed to delete message");
+  } finally {
+    await session.close();
+  }
+});
+
+// ---------- Retirer un membre d'un groupe (admin uniquement) ----------
+chatRouter.delete("/conversations/:id/members/:personId", async (req: AuthenticatedRequest & Request<{ id: string; personId: string }>, res) => {
+  const me = req.auth!.personId;
+  const { id, personId } = req.params;
+  const session = getDriver().session();
+  try {
+    const mine = await myChatRole(session, me, id);
+    if (!mine) return fail(res, 404, "Conversation not found");
+    if (mine.type !== "group") return fail(res, 400, "Only groups have removable members");
+    if (mine.role !== "admin") return fail(res, 403, "Only a group admin can remove members");
+    if (personId === me) return fail(res, 400, "Use leave to exit the group yourself");
+    const before = await memberIdsOf(session, id);
+    if (!before.includes(personId)) return fail(res, 404, "Member not found");
+    await session.run(`MATCH (:Person {id: $personId})-[mem:IN_CHAT]->(:Conversation {id: $id}) DELETE mem`, { personId, id });
+    notifyUpdate(before, { conversationId: id, action: "member_removed", personId });
+    res.json({ ok: true });
+  } catch (error) {
+    fail(res, 500, error instanceof Error ? error.message : "Failed to remove member");
+  } finally {
+    await session.close();
+  }
+});
+
+// ---------- Supprimer un groupe entier (admin uniquement) ----------
+chatRouter.delete("/conversations/:id", async (req: ChatRequest, res) => {
+  const me = req.auth!.personId;
+  const { id } = req.params;
+  const session = getDriver().session();
+  try {
+    const mine = await myChatRole(session, me, id);
+    if (!mine) return fail(res, 404, "Conversation not found");
+    if (mine.type !== "group") return fail(res, 400, "Only groups can be deleted");
+    if (mine.role !== "admin") return fail(res, 403, "Only a group admin can delete the group");
+    const members = await memberIdsOf(session, id);
+    await session.run(
+      `
+      MATCH (c:Conversation {id: $id})
+      OPTIONAL MATCH (c)-[:HAS_MESSAGE]->(m:Message)
+      DETACH DELETE m, c
+      `,
+      { id }
+    );
+    notifyUpdate(members, { conversationId: id, action: "conversation_deleted" });
+    res.json({ ok: true });
+  } catch (error) {
+    fail(res, 500, error instanceof Error ? error.message : "Failed to delete group");
   } finally {
     await session.close();
   }
