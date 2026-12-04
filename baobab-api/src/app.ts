@@ -9,6 +9,7 @@ import { authRouter } from "./routes/auth";
 import { notificationsRouter } from "./routes/notifications";
 import { adminRouter } from "./routes/admin";
 import { chatRouter } from "./routes/chat";
+import { pushRouter } from "./routes/push";
 
 const app = express();
 
@@ -60,6 +61,7 @@ app.use("/auth", authRouter);
 app.use("/notifications", notificationsRouter);
 app.use("/admin", adminRouter);
 app.use("/chat", chatRouter);
+app.use("/push", pushRouter);
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const message = err instanceof Error ? err.message : "Unexpected error";
