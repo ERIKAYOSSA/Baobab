@@ -527,7 +527,7 @@ export function ProfilePage() {
           <Field label={tr("Quartier")} value={form.birthQuarter} onChange={(v) => setField("birthQuarter", v)} />
           <Field label={tr("Ethnie")} value={form.ethnicity} onChange={(v) => setField("ethnicity", v)} />
           <Field label={tr("Clan")} value={form.clan} onChange={(v) => setField("clan", v)} />
-          <Field label={tr("Totem")} value={form.totem} onChange={(v) => setField("totem", v)} />
+            
           <Field
             label={tr("Nationalités")}
             hint={tr("Séparées par des virgules")}
