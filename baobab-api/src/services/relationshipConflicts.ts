@@ -32,7 +32,7 @@ function genderMismatch(
   return null;
 }
 
-export async function detectRelationshipConflicts(
+async function detectBaseConflicts(
   session: Session,
   type: UserRelationshipType,
   fromPersonId: string,
@@ -183,4 +183,178 @@ export async function detectRelationshipConflicts(
   }
 
   return conflicts;
+}
+
+
+// ---------- Âges et liens de sang impossibles ----------
+const PARENT_RELS = "FATHER_OF|MOTHER_OF|PARENT_OF";
+const SIBLING_RELS = "SIBLING_OF|FULL_SIBLING_OF|HALF_SIBLING_OF";
+/** Écart minimal entre un parent et son enfant. */
+export const MIN_PARENT_AGE_GAP_YEARS = 13;
+
+/** Lit une date de naissance libre : « 1975 », « 1975-03-12 » ou « 12/03/1975 ». */
+export function parseBirth(raw?: string | null): { year: number; time?: number } | null {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return { year: +m[1], time: Date.UTC(+m[1], +m[2] - 1, +m[3]) };
+  m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (m) return { year: +m[3], time: Date.UTC(+m[3], +m[2] - 1, +m[1]) };
+  m = s.match(/\b(1[89]\d{2}|20\d{2})\b/);
+  return m ? { year: +m[1] } : null;
+}
+
+/** Vrai si le parent n'a pas au moins 13 ans de plus que l'enfant (ou est plus jeune que lui). */
+export function parentTooYoung(parentBirth?: string | null, childBirth?: string | null): boolean {
+  const p = parseBirth(parentBirth);
+  const c = parseBirth(childBirth);
+  if (!p || !c) return false;
+  if (p.time !== undefined && c.time !== undefined) {
+    return (c.time - p.time) / (365.25 * 86_400_000) < MIN_PARENT_AGE_GAP_YEARS;
+  }
+  return c.year - p.year < MIN_PARENT_AGE_GAP_YEARS;
+}
+
+const PARENT_TOO_YOUNG: RelationshipConflict = {
+  code: "PARENT_TOO_YOUNG",
+  message: "Un parent doit avoir au moins 13 ans de plus que son enfant."
+};
+
+async function anyRow(session: Session, query: string, params: Record<string, unknown>): Promise<boolean> {
+  const r = await session.run(query, params);
+  return r.records.length > 0;
+}
+
+/** a est un ancêtre de b (jusqu'à 6 générations, liens officiels). */
+const isAncestor = (session: Session, a: string, b: string) =>
+  anyRow(
+    session,
+    `
+    MATCH p = (:Person {id: $a})-[:${PARENT_RELS}*1..6]->(:Person {id: $b})
+    WHERE all(r IN relationships(p) WHERE coalesce(r.official, true) = true)
+    RETURN 1 LIMIT 1
+    `,
+    { a, b }
+  );
+
+/** Frères/sœurs déclarés, ou ayant au moins un parent en commun. */
+const areSiblings = (session: Session, a: string, b: string) =>
+  anyRow(
+    session,
+    `
+    MATCH (x:Person {id: $a}), (y:Person {id: $b})
+    WHERE EXISTS { MATCH (x)-[:${SIBLING_RELS}]-(y) }
+       OR EXISTS { MATCH (x)<-[:${PARENT_RELS}]-(:Person)-[:${PARENT_RELS}]->(y) }
+    RETURN 1 LIMIT 1
+    `,
+    { a, b }
+  );
+
+/** x est le frère ou la sœur d'un parent de y (oncle ou tante). */
+const isUncleOrAunt = (session: Session, x: string, y: string) =>
+  anyRow(
+    session,
+    `
+    MATCH (x:Person {id: $x}), (y:Person {id: $y})
+    MATCH (p:Person)-[:${PARENT_RELS}]->(y)
+    WHERE p.id <> $x
+      AND ( EXISTS { MATCH (x)-[:${SIBLING_RELS}]-(p) }
+         OR EXISTS { MATCH (g:Person)-[:${PARENT_RELS}]->(x), (g)-[:${PARENT_RELS}]->(p) } )
+    RETURN 1 LIMIT 1
+    `,
+    { x, y }
+  );
+
+async function detectAgeAndBloodConflicts(
+  session: Session,
+  type: UserRelationshipType,
+  from: string,
+  to: string
+): Promise<RelationshipConflict[]> {
+  const out: RelationshipConflict[] = [];
+
+  if (PARENT_TYPES.includes(type)) {
+    const r = await session.run(
+      `MATCH (a:Person {id: $from}), (b:Person {id: $to}) RETURN a.birthDate AS parentBirth, b.birthDate AS childBirth`,
+      { from, to }
+    );
+    const rec = r.records[0];
+    if (rec && parentTooYoung(rec.get("parentBirth") as string | null, rec.get("childBirth") as string | null)) {
+      out.push(PARENT_TOO_YOUNG);
+    }
+    if (await isUncleOrAunt(session, from, to)) {
+      out.push({
+        code: "PARENT_IS_UNCLE_AUNT",
+        message: "Cette personne est l'oncle ou la tante : elle ne peut pas être le parent."
+      });
+    }
+  } else if (type === "SIBLING_OF") {
+    if ((await isAncestor(session, from, to)) || (await isAncestor(session, to, from))) {
+      out.push({
+        code: "SIBLING_IS_ANCESTOR",
+        message: "Un parent, un grand-parent ou un descendant ne peut pas être frère ou sœur."
+      });
+    }
+    if ((await isUncleOrAunt(session, from, to)) || (await isUncleOrAunt(session, to, from))) {
+      out.push({
+        code: "SIBLING_IS_UNCLE_AUNT",
+        message:
+          "Le frère ou la sœur d'un parent est un oncle ou une tante : cette personne ne peut pas être un frère ou une sœur."
+      });
+    }
+  } else if (SPOUSE_TYPES.includes(type)) {
+    if ((await isAncestor(session, from, to)) || (await isAncestor(session, to, from))) {
+      out.push({
+        code: "SPOUSE_IS_ANCESTOR",
+        message: "Un parent, un grand-parent, un enfant ou un petit-enfant ne peut pas être un conjoint."
+      });
+    }
+    if (await areSiblings(session, from, to)) {
+      out.push({ code: "SPOUSE_IS_SIBLING", message: "Un frère ou une sœur ne peut pas être un conjoint." });
+    }
+    if ((await isUncleOrAunt(session, from, to)) || (await isUncleOrAunt(session, to, from))) {
+      out.push({ code: "SPOUSE_IS_UNCLE_AUNT", message: "Un oncle ou une tante ne peut pas être un conjoint." });
+    }
+  }
+  return out;
+}
+
+/** Contrôle une nouvelle date de naissance contre les parents et enfants déjà liés. */
+export async function checkBirthDateAgainstFamily(
+  session: Session,
+  personId: string,
+  newBirthDate: string
+): Promise<RelationshipConflict | null> {
+  const r = await session.run(
+    `
+    MATCH (p:Person {id: $personId})
+    OPTIONAL MATCH (par:Person)-[:${PARENT_RELS}]->(p)
+    WITH p, collect(DISTINCT par.birthDate) AS parents
+    OPTIONAL MATCH (p)-[:${PARENT_RELS}]->(ch:Person)
+    RETURN parents, collect(DISTINCT ch.birthDate) AS children
+    `,
+    { personId }
+  );
+  const rec = r.records[0];
+  if (!rec) return null;
+  const parents = (rec.get("parents") as Array<string | null>).filter(Boolean) as string[];
+  const children = (rec.get("children") as Array<string | null>).filter(Boolean) as string[];
+  if (parents.some((pb) => parentTooYoung(pb, newBirthDate)) || children.some((cb) => parentTooYoung(newBirthDate, cb))) {
+    return {
+      code: "BIRTHDATE_AGE_GAP",
+      message: "Cette date de naissance ne respecte pas l'écart minimum de 13 ans entre un parent et son enfant."
+    };
+  }
+  return null;
+}
+
+export async function detectRelationshipConflicts(
+  session: Session,
+  type: UserRelationshipType,
+  fromPersonId: string,
+  toPersonId: string
+): Promise<RelationshipConflict[]> {
+  const base = await detectBaseConflicts(session, type, fromPersonId, toPersonId);
+  const extra = await detectAgeAndBloodConflicts(session, type, fromPersonId, toPersonId);
+  return [...base, ...extra];
 }

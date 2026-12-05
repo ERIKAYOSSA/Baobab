@@ -202,7 +202,9 @@ export function NotificationsPage() {
                     </div>
                     <p className="mt-3 text-sm font-semibold text-foreground">{s.question}</p>
                     <p className="mt-1 text-[11px] text-muted-foreground">
-                      {tr("Si tu réponds oui, ta demande de lien est envoyée à la famille pour validation.")}
+                      {s.kind === "half_sibling" || s.kind === "twin"
+                        ? (s.note ?? tr("Si tu réponds oui, c'est enregistré pour vous deux."))
+                        : tr("Si tu réponds oui, ta demande de lien est envoyée à la famille pour validation.")}
                     </p>
                     <div className="mt-2 flex gap-2">
                       <button
@@ -210,7 +212,11 @@ export function NotificationsPage() {
                         onClick={() => void onSuggestion(s.id, true)}
                         className="min-h-11 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-60"
                       >
-                        {tr("Oui, c'est le cas")}
+                        {s.kind === "half_sibling"
+                          ? tr("Oui, demi-frère/sœur")
+                          : s.kind === "twin"
+                            ? tr("Oui, nés en même temps")
+                            : tr("Oui, c'est le cas")}
                       </button>
                       <button
                         disabled={suggestionBusy === s.id}

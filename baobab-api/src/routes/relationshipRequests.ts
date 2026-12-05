@@ -14,7 +14,7 @@ import {
   partyAppellation,
   pendingRequestExists,
   relationshipExists
-} from "../services/familyApproval";
+} from "../services/familyApproval.ts";
 import { detectRelationshipConflicts } from "../services/relationshipConflicts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth";
 import { proposeLinkSchema, resolveProposedLink } from "../schemas/proposeLink";

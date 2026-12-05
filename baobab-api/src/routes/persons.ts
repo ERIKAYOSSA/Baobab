@@ -22,6 +22,8 @@ import {
   type AuthenticatedRequest
 } from "../middleware/auth";
 import { canCompleteProfile } from "../services/familyApproval";
+import { checkBirthDateAgainstFamily } from "../services/relationshipConflicts";
+import { canEditTwins, proposeTwins, unlinkTwin } from "../services/twins";
 
 type PersonParams = { personId: string };
 
@@ -622,6 +624,14 @@ personsRouter.put(
       });
     }
 
+    // Un parent doit avoir au moins 13 ans de plus que son enfant, aussi quand on change une date de naissance.
+    if (typeof fields.birthDate === "string") {
+      const conflict = await checkBirthDateAgainstFamily(session, personId, fields.birthDate);
+      if (conflict) {
+        return res.status(409).json({ ok: false, message: conflict.message, conflicts: [conflict] });
+      }
+    }
+
     const result = await session.run(
       `
       MATCH (p:Person {id: $personId})
@@ -646,6 +656,54 @@ personsRouter.put(
     await session.close();
   }
 });
+
+// ---------- Jumeaux / triplés : marquer deux frères/sœurs nés en même temps ----------
+personsRouter.post(
+  "/:personId/twins",
+  requireAuth,
+  async (req: AuthenticatedRequest & Request<PersonParams>, res) => {
+    const twinId = typeof req.body?.twinId === "string" ? req.body.twinId : "";
+    if (!twinId) return res.status(400).json({ ok: false, message: "twinId is required" });
+    const session = getDriver().session();
+    try {
+      const result = await proposeTwins(session, req.auth!.personId, req.params.personId, twinId);
+      if (!result.ok) return res.status(result.status).json({ ok: false, message: result.message });
+      res.status(result.status === "pending" ? 202 : 201).json({ ok: true, status: result.status, message: result.message });
+    } catch (error) {
+      res.status(500).json({
+        ok: false,
+        message: "Failed to save multiple birth",
+        error: error instanceof Error ? error.message : "Unknown error"
+      });
+    } finally {
+      await session.close();
+    }
+  }
+);
+
+/** Retire cette personne de son groupe de naissance multiple (elle-même ou un de ses parents). */
+personsRouter.delete(
+  "/:personId/twins",
+  requireAuth,
+  async (req: AuthenticatedRequest & Request<PersonParams>, res) => {
+    const session = getDriver().session();
+    try {
+      if (!(await canEditTwins(session, req.auth!.personId, req.params.personId))) {
+        return res.status(403).json({ ok: false, message: "Only the person or a parent can change this" });
+      }
+      await unlinkTwin(session, req.params.personId);
+      res.json({ ok: true });
+    } catch (error) {
+      res.status(500).json({
+        ok: false,
+        message: "Failed to remove multiple birth",
+        error: error instanceof Error ? error.message : "Unknown error"
+      });
+    } finally {
+      await session.close();
+    }
+  }
+);
 
 personsRouter.delete(
   "/:personId",

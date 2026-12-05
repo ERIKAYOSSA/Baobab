@@ -8,7 +8,16 @@ import { toast } from "sonner";
 import { SAMPLE_PEOPLE, type Person } from "../components/tree/types";
 import { useI18n, tr } from "../lib/i18n/I18nProvider";
 import { useAuth } from "../lib/auth/AuthProvider";
-import { ApiError, deleteRelative, getFamilyTree, getNotifications, mapFamilyTreeToPeople, removeLinksWith } from "../lib/api";
+import {
+  ApiError,
+  deleteRelative,
+  getFamilyTree,
+  getNotifications,
+  mapFamilyTreeToPeople,
+  markTwins,
+  removeLinksWith,
+  unmarkTwins,
+} from "../lib/api";
 import { subscribeChat } from "../lib/chatStream";
 import { useNavigate } from "react-router-dom";
 
@@ -127,6 +136,50 @@ export function TreePage() {
     !!selected && selected.id !== meId && Boolean(selected.unclaimed) && selected.createdBy === meId;
   const canEdit = !useMocks && isAuthenticated;
 
+  // Jumeaux / triplés : je peux le déclarer pour moi, ou pour mon enfant (un parent peut le faire directement).
+  const isSiblingOf = (a: Person, b: Person) =>
+    a.id !== b.id &&
+    Boolean(
+      (a.fatherId && a.fatherId === b.fatherId) ||
+        (a.motherId && a.motherId === b.motherId) ||
+        a.parentIds?.some((id) => b.parentIds?.includes(id)) ||
+        a.siblingIds?.includes(b.id) ||
+        b.siblingIds?.includes(a.id),
+    );
+  const canMarkTwins =
+    canEdit && !!selected && (selected.id === meId || selected.fatherId === meId || selected.motherId === meId);
+  const twinCandidates =
+    canMarkTwins && selected
+      ? people
+          .filter((p) => isSiblingOf(selected, p) && !selected.twinIds?.includes(p.id))
+          .map((p) => ({ id: p.id, name: p.name }))
+      : [];
+  const twinNames = (selected?.twinIds ?? [])
+    .map((id) => people.find((p) => p.id === id)?.name)
+    .filter((n): n is string => Boolean(n));
+
+  const onMarkTwin = async (twinId: string) => {
+    if (!selected) return;
+    try {
+      const r = await markTwins(selected.id, twinId);
+      toast.success(r.message);
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : tr("Action impossible"), { duration: 6000 });
+    }
+  };
+
+  const onUnmarkTwin = async () => {
+    if (!selected) return;
+    try {
+      await unmarkTwins(selected.id);
+      toast.success(tr("Retiré de la naissance multiple"));
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : tr("Action impossible"), { duration: 6000 });
+    }
+  };
+
   const doRemove = async () => {
     if (!selected || !confirm || removing) return;
     setRemoving(true);
@@ -239,6 +292,10 @@ export function TreePage() {
             onAdd={openAdd}
             onRemoveLink={canEdit && hasDirectLink ? () => setConfirm("link") : undefined}
             onDeleteRelative={canEdit && canDeleteRelative ? () => setConfirm("relative") : undefined}
+            twinCandidates={twinCandidates}
+            twinNames={twinNames}
+            onMarkTwin={canMarkTwins ? (id) => void onMarkTwin(id) : undefined}
+            onUnmarkTwin={canMarkTwins && selected.multipleBirth ? () => void onUnmarkTwin() : undefined}
           />
         </>
       )}

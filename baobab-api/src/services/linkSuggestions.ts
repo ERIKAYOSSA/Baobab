@@ -163,8 +163,11 @@ const full = (p: Who) => `${p.firstName} ${p.lastName}`.trim();
  */
 export async function suggestToRelatives(session: Session, type: string, fromId: string, toId: string): Promise<number> {
   try {
+    // Même mère (ou même père) sans l'autre parent en commun : on demande aux deux s'ils sont demi-frères/sœurs.
+    const halfCount = PARENT_TYPES.has(type) ? await suggestHalfSiblings(session, fromId, toId) : 0;
+
     const raw = await collect(session, type, fromId, toId);
-    if (raw.length === 0) return 0;
+    if (raw.length === 0) return halfCount;
 
     const people = new Map<string, Who>();
     const found = await session.run(
@@ -222,7 +225,7 @@ export async function suggestToRelatives(session: Session, type: string, fromId:
           `
           MATCH (r:Person {id: $targetId})
           CREATE (s:LinkSuggestion {
-            id: $id, targetId: $targetId, subjectId: $subjectId, viaId: $viaId,
+            id: $id, kind: "link", targetId: $targetId, subjectId: $subjectId, viaId: $viaId,
             type: $type, fromPersonId: $from, toPersonId: $to,
             title: $title, question: $question, status: "pending", createdAt: datetime()
           })
@@ -239,7 +242,7 @@ export async function suggestToRelatives(session: Session, type: string, fromId:
       pushToPeople(notified, "notify", { kind: "link_suggestion" });
       pushRequestEvent(notified, "link_suggestion");
     }
-    return notified.length;
+    return notified.length + halfCount;
   } catch {
     return 0;
   }
@@ -259,7 +262,8 @@ export async function listSuggestions(session: Session, personId: string) {
   const r = await session.run(
     `
     MATCH (me:Person {id: $personId})-[:SUGGESTED]->(s:LinkSuggestion {status: "pending"})
-    WHERE NOT EXISTS { MATCH (me)-[:${FAMILY_RELS}]-(:Person {id: s.subjectId}) }
+    WHERE coalesce(s.kind, "link") <> "link"
+       OR NOT EXISTS { MATCH (me)-[:${FAMILY_RELS}]-(:Person {id: s.subjectId}) }
     OPTIONAL MATCH (subj:Person {id: s.subjectId})
     OPTIONAL MATCH (via:Person {id: s.viaId})
     RETURN s, subj, via, toString(s.createdAt) AS createdAt
@@ -285,6 +289,8 @@ export async function listSuggestions(session: Session, personId: string) {
       const s = rec.get("s").properties as Record<string, unknown>;
       return {
         type: "link_suggestion" as const,
+        kind: ((s.kind as string) ?? "link") as "link" | "half_sibling" | "twin",
+        note: (s.note as string) ?? null,
         id: s.id as string,
         title: s.title as string,
         question: s.question as string,
@@ -308,6 +314,7 @@ export async function getPendingSuggestion(session: Session, id: string, personI
   if (!s) return null;
   return {
     id: s.id as string,
+    kind: ((s.kind as string) ?? "link") as "link" | "half_sibling" | "twin",
     type: s.type as string,
     fromPersonId: s.fromPersonId as string,
     toPersonId: s.toPersonId as string
@@ -319,4 +326,156 @@ export async function closeSuggestion(session: Session, id: string, status: "acc
     `MATCH (s:LinkSuggestion {id: $id}) SET s.status = $status, s.decidedAt = datetime()`,
     { id, status }
   );
+}
+
+// ---------- Peut-il répondre ? (compte actif, vivant) ----------
+export async function canRespond(session: Session, personId: string): Promise<boolean> {
+  const r = await session.run(
+    `
+    MATCH (r:Person {id: $personId})
+    WHERE r.phone IS NOT NULL
+      AND coalesce(r.vitalStatus, "alive") <> "deceased"
+      AND NOT coalesce(r.accountStatus, "active") IN ["invited", "unclaimed"]
+    RETURN r.id AS id
+    `,
+    { personId }
+  );
+  return r.records.length > 0;
+}
+
+async function loadWho(session: Session, ids: string[]): Promise<Map<string, Who>> {
+  const out = new Map<string, Who>();
+  const r = await session.run(
+    `MATCH (p:Person) WHERE p.id IN $ids RETURN p.id AS id, p.firstName AS fn, p.lastName AS ln, p.gender AS g`,
+    { ids: [...new Set(ids)] }
+  );
+  for (const rec of r.records) {
+    out.set(rec.get("id") as string, {
+      id: rec.get("id") as string,
+      firstName: (rec.get("fn") as string) ?? "",
+      lastName: (rec.get("ln") as string) ?? "",
+      gender: (rec.get("g") as string | null) ?? null
+    });
+  }
+  return out;
+}
+
+// ---------- Demi-frères / demi-sœurs ----------
+/**
+ * Un parent vient d'être lié à un enfant. Pour chaque autre enfant de ce parent qui n'a pas l'autre parent
+ * en commun (inconnu ou différent), les DEUX personnes reçoivent : « Est-ce ton demi-frère / ta demi-sœur ? ».
+ */
+async function suggestHalfSiblings(session: Session, parentId: string, childId: string): Promise<number> {
+  const kids = (await childrenOf(session, parentId, [childId])).slice(0, 8);
+  if (kids.length === 0) return 0;
+
+  const people = await loadWho(session, [parentId, childId, ...kids]);
+  const parent = people.get(parentId);
+  if (!parent) return 0;
+
+  const childOthers = (await parentsOf(session, childId)).map((x) => x.id).filter((x) => x !== parentId);
+  const notified: string[] = [];
+
+  for (const kidId of kids) {
+    const kidOthers = (await parentsOf(session, kidId)).map((x) => x.id).filter((x) => x !== parentId);
+    if (childOthers.some((x) => kidOthers.includes(x))) continue; // même père ET même mère : frères/sœurs complets
+    if (await session.run(`MATCH (:Person {id: $a})-[:SIBLING_OF]-(:Person {id: $b}) RETURN 1 LIMIT 1`, { a: childId, b: kidId }).then((r) => r.records.length > 0)) continue;
+
+    const certain = childOthers.length > 0 && kidOthers.length > 0;
+    for (const [targetId, otherId] of [[childId, kidId], [kidId, childId]] as const) {
+      if (notified.length >= MAX_PER_LINK) break;
+      const other = people.get(otherId);
+      if (!other || !(await canRespond(session, targetId))) continue;
+      const dup = await session.run(
+        `MATCH (:Person {id: $t})-[:SUGGESTED]->(s:LinkSuggestion {kind: "half_sibling", subjectId: $o}) RETURN s LIMIT 1`,
+        { t: targetId, o: otherId }
+      );
+      if (dup.records.length > 0) continue;
+
+      const sameWord = parent.gender === "female" ? "la même mère" : parent.gender === "male" ? "le même père" : "le même parent";
+      const otherWord = parent.gender === "female" ? "père" : parent.gender === "male" ? "mère" : "autre parent";
+      const title = certain
+        ? `Toi et ${full(other)} avez ${sameWord} (${full(parent)}), mais pas ${parent.gender === "male" ? "la même mère" : parent.gender === "female" ? "le même père" : "le même autre parent"}.`
+        : `Toi et ${full(other)} avez ${sameWord} (${full(parent)}). Aucun ${otherWord} commun n'est enregistré.`;
+      const question =
+        other.gender === "female" ? "Est-ce ta demi-sœur ?" : other.gender === "male" ? "Est-ce ton demi-frère ?" : "Est-ce ton demi-frère ou ta demi-sœur ?";
+      const note = certain
+        ? null
+        : `Si vous avez aussi ${parent.gender === "female" ? "le même père" : parent.gender === "male" ? "la même mère" : "l'autre parent en commun"}, ajoutez-le dans l'arbre : vous serez alors frères/sœurs complets.`;
+
+      await session.run(
+        `
+        MATCH (r:Person {id: $targetId})
+        CREATE (s:LinkSuggestion {
+          id: $id, kind: "half_sibling", targetId: $targetId, subjectId: $otherId, viaId: $parentId,
+          type: "HALF_SIBLING_OF", fromPersonId: $targetId, toPersonId: $otherId,
+          title: $title, question: $question, note: $note, status: "pending", createdAt: datetime()
+        })
+        CREATE (r)-[:SUGGESTED]->(s)
+        `,
+        { id: randomUUID(), targetId, otherId, parentId, title, question, note }
+      );
+      notified.push(targetId);
+    }
+  }
+
+  if (notified.length > 0) {
+    pushToPeople(notified, "notify", { kind: "link_suggestion" });
+    pushRequestEvent(notified, "link_suggestion");
+  }
+  return notified.length;
+}
+
+/** Enregistre « oui, nous sommes demi-frères/sœurs » ; le lien est confirmé quand les deux ont répondu oui. */
+export async function confirmHalfSibling(session: Session, me: string, other: string): Promise<boolean> {
+  const [lo, hi] = me < other ? [me, other] : [other, me];
+  const r = await session.run(
+    `
+    MATCH (a:Person {id: $lo}), (b:Person {id: $hi})
+    MERGE (a)-[r:HALF_SIBLING_CONFIRMED]->(b)
+    WITH r, [x IN coalesce(r.by, []) WHERE x <> $me] + [$me] AS by
+    SET r.by = by, r.complete = size(by) >= 2, r.updatedAt = datetime()
+    RETURN r.complete AS complete
+    `,
+    { lo, hi, me }
+  );
+  const complete = Boolean(r.records[0]?.get("complete"));
+  if (complete) {
+    pushToPeople([other], "notify", { kind: "accepted" });
+    pushRequestEvent([other], "accepted");
+  }
+  return complete;
+}
+
+// ---------- Jumeaux : demande de confirmation à l'autre jumeau ----------
+/** Crée la question « X est-il bien ton jumeau ? » pour l'autre jumeau. Renvoie false si une demande est déjà en attente. */
+export async function createTwinSuggestion(session: Session, actorId: string, targetId: string): Promise<boolean> {
+  const dup = await session.run(
+    `MATCH (:Person {id: $t})-[:SUGGESTED]->(s:LinkSuggestion {kind: "twin", subjectId: $a, status: "pending"}) RETURN s LIMIT 1`,
+    { t: targetId, a: actorId }
+  );
+  if (dup.records.length > 0) return false;
+
+  const people = await loadWho(session, [actorId, targetId]);
+  const actor = people.get(actorId);
+  if (!actor) return false;
+  const word = actor.gender === "female" ? "ta jumelle" : actor.gender === "male" ? "ton jumeau" : "ton jumeau ou ta jumelle";
+  const title = `${full(actor)} indique que vous êtes nés en même temps.`;
+  const question = `${full(actor)} est-${actor.gender === "female" ? "elle" : "il"} bien ${word} ?`;
+
+  await session.run(
+    `
+    MATCH (r:Person {id: $targetId})
+    CREATE (s:LinkSuggestion {
+      id: $id, kind: "twin", targetId: $targetId, subjectId: $actorId, viaId: $actorId,
+      type: "TWIN_OF", fromPersonId: $actorId, toPersonId: $targetId,
+      title: $title, question: $question, status: "pending", createdAt: datetime()
+    })
+    CREATE (r)-[:SUGGESTED]->(s)
+    `,
+    { id: randomUUID(), targetId, actorId, title, question }
+  );
+  pushToPeople([targetId], "notify", { kind: "link_suggestion" });
+  pushRequestEvent([targetId], "link_suggestion");
+  return true;
 }

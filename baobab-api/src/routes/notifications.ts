@@ -10,7 +10,8 @@ import {
   relationshipExists
 } from "../services/familyApproval";
 import { detectRelationshipConflicts } from "../services/relationshipConflicts";
-import { closeSuggestion, getPendingSuggestion } from "../services/linkSuggestions";
+import { closeSuggestion, confirmHalfSibling, getPendingSuggestion } from "../services/linkSuggestions";
+import { linkTwins } from "../services/twins";
 import type { UserRelationshipType } from "../schemas/relationship";
 
 const notificationsRouter = Router();
@@ -40,6 +41,27 @@ notificationsRouter.post("/suggestions/:id/accept", requireAuth, async (req: Aut
   try {
     const s = await getPendingSuggestion(session, req.params.id, me);
     if (!s) return res.status(404).json({ ok: false, message: "Suggestion not found" });
+
+    // « Oui, nous sommes demi-frères/sœurs » : confirmation enregistrée (complète quand les deux ont répondu oui).
+    if (s.kind === "half_sibling") {
+      const other = s.fromPersonId === me ? s.toPersonId : s.fromPersonId;
+      const complete = await confirmHalfSibling(session, me, other);
+      await closeSuggestion(session, s.id, "accepted");
+      return res.json({
+        ok: true,
+        message: complete
+          ? "Lien de demi-frère/demi-sœur confirmé par vous deux."
+          : "C'est noté. L'autre personne a aussi reçu la question."
+      });
+    }
+
+    // « Oui, nous sommes jumeaux » : la naissance multiple est enregistrée pour les deux.
+    if (s.kind === "twin") {
+      await linkTwins(session, s.fromPersonId, s.toPersonId);
+      await closeSuggestion(session, s.id, "accepted");
+      return res.json({ ok: true, message: "Naissance multiple confirmée." });
+    }
+
     const type = s.type as UserRelationshipType;
 
     if (await relationshipExists(session, type, s.fromPersonId, s.toPersonId)) {

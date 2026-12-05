@@ -41,6 +41,8 @@ export type ApiPerson = {
   birthQuarter?: string | null;
   multipleBirth?: "twin" | "triplet" | "quadruplet" | "quintuplet" | null;
   birthRank?: number | null;
+  /** Autres jumeaux / triplés (renseigné par le serveur). */
+  twinIds?: string[] | null;
   birthNote?: string | null;
   /** Préférences de découverte (absent = activé, sauf receiveInvites). */
   appearInSuggestions?: boolean | null;
@@ -158,6 +160,9 @@ export type NotificationPerson = {
 /** « Ton frère a ajouté Jean : est-il aussi ton père ? » — suggestion de lien envoyée par un proche. */
 export type LinkSuggestion = {
   type: "link_suggestion";
+  /** link = « est-ce aussi ton père ? » · half_sibling = « est-ce ton demi-frère ? » · twin = « est-ce ton jumeau ? » */
+  kind?: "link" | "half_sibling" | "twin";
+  note?: string | null;
   id: string;
   title: string;
   question: string;

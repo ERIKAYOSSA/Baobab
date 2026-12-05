@@ -36,6 +36,7 @@ function mapProfileFields(p: ApiPerson): Partial<Person> {
     ethnicity: p.ethnicity ?? undefined,
     multipleBirth: p.multipleBirth ?? undefined,
     birthRank: p.birthRank ?? undefined,
+    twinIds: p.twinIds?.length ? [...p.twinIds] : undefined,
     birthNote: p.birthNote ?? undefined,
     photoUrl: p.photoUrl ?? undefined,
   };

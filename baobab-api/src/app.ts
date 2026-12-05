@@ -6,7 +6,7 @@ import { personsRouter } from "./routes/persons";
 import { relationshipsRouter } from "./routes/relationships";
 import { relationshipRequestsRouter } from "./routes/relationshipRequests";
 import { authRouter } from "./routes/auth";
-import { notificationsRouter } from "./routes/notificatns";
+import { notificationsRouter } from "./routes/notifications";
 import { adminRouter } from "./routes/admin";
 import { chatRouter } from "./routes/chat";
 import { pushRouter } from "./routes/push";

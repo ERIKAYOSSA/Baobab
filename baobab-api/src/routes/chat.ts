@@ -538,6 +538,7 @@ async function ancestorsOf(session: Session, ids: string[]): Promise<Map<string,
     `
     UNWIND $ids AS oid
     MATCH p = (a:Person {id: oid})<-[:${PARENT_LINKS}*0..${KIN_DEPTH}]-(anc:Person)
+    WHERE all(r IN relationships(p) WHERE coalesce(r.official, true) = true)
     RETURN oid, anc.id AS aid, min(length(p)) AS d
     `,
     { ids }
@@ -588,7 +589,46 @@ async function getKinships(session: Session, me: string, ids: string[]): Promise
   const genderRows = await session.run(`MATCH (p:Person) WHERE p.id IN $ids RETURN p.id AS id, p.gender AS g`, { ids: targets });
   const gender = new Map<string, string | null>(genderRows.records.map((x) => [x.get("id") as string, x.get("g") as string | null]));
 
+  // Jumeaux / triplés (naissance multiple) et demi-frères/sœurs confirmés par les deux personnes.
+  const twinRows = await session.run(
+    `MATCH (:Person {id: $me})-[:TWIN_OF]-(t:Person) WHERE t.id IN $ids RETURN t.id AS id, t.multipleBirth AS mb`,
+    { me, ids: targets }
+  );
+  const twins = new Map<string, string>(twinRows.records.map((x) => [x.get("id") as string, (x.get("mb") as string) ?? "twin"]));
+  const confirmedRows = await session.run(
+    `MATCH (:Person {id: $me})-[r:HALF_SIBLING_CONFIRMED]-(b:Person) WHERE b.id IN $ids AND coalesce(r.complete, false) RETURN b.id AS id`,
+    { me, ids: targets }
+  );
+  const halfConfirmed = new Set<string>(confirmedRows.records.map((x) => x.get("id") as string));
+
   const anc = await ancestorsOf(session, [me, ...targets, ...spouseType.keys()]);
+
+  // Frères/sœurs déclarés entre deux ancêtres (ex. « le frère de ma mère ») sans grands-parents dans l'arbre :
+  // on leur crée un parent commun virtuel, une génération plus haut, pour pouvoir calculer le lien.
+  const ancestorIds = [...new Set([...anc.values()].flatMap((m) => [...m.keys()]))];
+  if (ancestorIds.length > 1) {
+    const sib = await session.run(
+      `
+      MATCH (a:Person)-[:SIBLING_OF|FULL_SIBLING_OF|HALF_SIBLING_OF]-(b:Person)
+      WHERE a.id IN $ids AND b.id IN $ids AND a.id < b.id
+      RETURN DISTINCT a.id AS a, b.id AS b
+      `,
+      { ids: ancestorIds }
+    );
+    for (const rec of sib.records) {
+      const a = rec.get("a") as string;
+      const b = rec.get("b") as string;
+      const virtual = `sib:${a}|${b}`;
+      for (const m of anc.values()) {
+        for (const x of [a, b]) {
+          const d = m.get(x);
+          if (d === undefined || d < 1) continue; // les frères/sœurs directs passent par le lien déclaré
+          const cur = m.get(virtual);
+          if (cur === undefined || d + 1 < cur) m.set(virtual, d + 1);
+        }
+      }
+    }
+  }
 
   for (const id of targets) {
     const f = gender.get(id) === "female";
@@ -600,10 +640,27 @@ async function getKinships(session: Session, me: string, ids: string[]): Promise
       continue;
     }
 
+    const tw = twins.get(id);
+    if (tw) {
+      const noun =
+        tw === "triplet" ? (f ? "triplée" : "triplé")
+        : tw === "quadruplet" ? (f ? "quadruplée" : "quadruplé")
+        : tw === "quintuplet" ? (f ? "quintuplée" : "quintuplé")
+        : f ? "sœur jumelle" : "frère jumeau";
+      out[id] = { label: possessive(noun, f), group: "sibling" };
+      continue;
+    }
+
     const common = closestCommon(anc.get(me), anc.get(id));
     const k = common ? kinNoun(common.d1, common.d2, common.halfOnly, f) : null;
     if (k) {
-      out[id] = { label: possessive(k.noun, f), group: k.group };
+      let noun = k.noun;
+      if (common?.halfOnly && !halfConfirmed.has(id)) {
+        // Demi-frère « certain » seulement si les deux ont leurs deux parents enregistrés ; sinon à confirmer.
+        const realParents = (m?: Map<string, number>) => [...(m ?? [])].filter(([pid, d]) => d === 1 && !pid.startsWith("sib:")).length;
+        if (realParents(anc.get(me)) < 2 || realParents(anc.get(id)) < 2) noun = `${noun} (à confirmer)`;
+      }
+      out[id] = { label: possessive(noun, f), group: k.group };
       continue;
     }
 

@@ -32,6 +32,8 @@ export type Person = {
   /** Naissance multiple (jumeaux, triplés…), rang de naissance et signe distinctif. */
   multipleBirth?: "twin" | "triplet" | "quadruplet" | "quintuplet";
   birthRank?: number;
+  /** Autres jumeaux / triplés de cette personne. */
+  twinIds?: string[];
   birthNote?: string;
   /** Profil ajouté par un proche (sans compte) : seul son auteur peut le supprimer. */
   createdBy?: string;

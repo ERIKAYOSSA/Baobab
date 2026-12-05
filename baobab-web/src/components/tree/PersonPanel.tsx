@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   X,
   Tag,
@@ -32,6 +33,12 @@ type Props = {
   onRemoveLink?: () => void;
   /** Supprimer ce proche (profil que j'ai ajouté, sans compte). */
   onDeleteRelative?: () => void;
+  /** Frères/sœurs avec qui cette personne peut être marquée jumeau / triplé. */
+  twinCandidates?: { id: string; name: string }[];
+  /** Noms des jumeaux / triplés déjà enregistrés. */
+  twinNames?: string[];
+  onMarkTwin?: (twinId: string) => void;
+  onUnmarkTwin?: () => void;
 };
 
 function formatDate(full?: string, year?: string): string | undefined {
@@ -44,7 +51,20 @@ function formatDate(full?: string, year?: string): string | undefined {
   return year;
 }
 
-export function PersonPanel({ person, onClose, onEnrich, onLegacy, onAdd, onRemoveLink, onDeleteRelative }: Props) {
+export function PersonPanel({
+  person,
+  onClose,
+  onEnrich,
+  onLegacy,
+  onAdd,
+  onRemoveLink,
+  onDeleteRelative,
+  twinCandidates,
+  twinNames,
+  onMarkTwin,
+  onUnmarkTwin,
+}: Props) {
+  const [pickingTwin, setPickingTwin] = useState(false);
   const initials = person.name
     .replace(/[()]/g, "")
     .split(" ")
@@ -76,6 +96,7 @@ export function PersonPanel({ person, onClose, onEnrich, onLegacy, onAdd, onRemo
     },
     { icon: Calendar, label: tr("Naissance"), value: born },
     { icon: Users, label: tr("Naissance multiple"), value: multipleBirthSummary(person) },
+    { icon: Users, label: tr("Né(e) avec"), value: twinNames?.join(", ") },
     { icon: Tag, label: tr("Signe distinctif"), value: person.birthNote },
     { icon: Flower2, label: tr("Décès"), value: died },
     {
@@ -165,6 +186,48 @@ export function PersonPanel({ person, onClose, onEnrich, onLegacy, onAdd, onRemo
             </div>
           ))}
         </dl>
+
+        {((onMarkTwin && (twinCandidates?.length ?? 0) > 0) || (onUnmarkTwin && person.multipleBirth)) && (
+          <div className="flex flex-col border-t border-border px-4 py-1">
+            {onUnmarkTwin && person.multipleBirth && (
+              <button
+                onClick={onUnmarkTwin}
+                className="flex items-center gap-2 py-2.5 text-left text-xs font-medium text-destructive"
+              >
+                <Users className="h-3.5 w-3.5" />
+                {tr("Retirer de la naissance multiple")}
+              </button>
+            )}
+            {onMarkTwin && (twinCandidates?.length ?? 0) > 0 && (
+              <>
+                <button
+                  onClick={() => setPickingTwin((v) => !v)}
+                  className="flex items-center gap-2 py-2.5 text-left text-xs font-medium text-primary"
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  {tr("Marquer comme jumeau·elle (ou triplé·e) de…")}
+                </button>
+                {pickingTwin && (
+                  <ul className="mb-2 divide-y divide-border rounded-xl border border-border">
+                    {twinCandidates?.map((c) => (
+                      <li key={c.id}>
+                        <button
+                          onClick={() => {
+                            setPickingTwin(false);
+                            onMarkTwin(c.id);
+                          }}
+                          className="w-full px-3 py-2.5 text-left text-sm text-foreground active:bg-muted"
+                        >
+                          {c.name}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         {(onRemoveLink || onDeleteRelative) && (
           <div className="flex flex-col border-t border-border px-4 py-1">

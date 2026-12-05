@@ -81,6 +81,20 @@ export async function getDiscover() {
   return apiRequest<{ ok: true; data: DiscoverResult }>("/persons/discover", { auth: true });
 }
 
+/** Marque deux frères/sœurs comme jumeaux (ou triplés…). L'autre jumeau confirme s'il a un compte. */
+export async function markTwins(personId: string, twinId: string) {
+  return apiRequest<{ ok: true; status: "linked" | "pending"; message: string }>(`/persons/${personId}/twins`, {
+    method: "POST",
+    auth: true,
+    body: { twinId },
+  });
+}
+
+/** Retire une personne de sa naissance multiple. */
+export async function unmarkTwins(personId: string) {
+  return apiRequest<{ ok: true }>(`/persons/${personId}/twins`, { method: "DELETE", auth: true });
+}
+
 /** Supprime un proche que j'ai ajouté et qui n'a pas de compte (profil et liens). */
 export async function deleteRelative(personId: string) {
   return apiRequest<{ ok: true; message: string; personId: string }>(`/persons/${personId}/relative`, {

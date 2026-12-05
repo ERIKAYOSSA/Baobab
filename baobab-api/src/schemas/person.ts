@@ -45,6 +45,9 @@ const profileFieldsSchema = z.object({
   birthCountry: z.string().trim().max(120).nullable().optional(),
   birthCity: z.string().trim().max(120).nullable().optional(),
   birthQuarter: z.string().trim().max(120).nullable().optional(),
+  /** Rang de naissance dans une naissance multiple (1 = premier né). Le type (jumeaux, triplés…) est géré par le serveur. */
+  birthRank: z.number().int().min(1).max(8).nullable().optional(),
+  birthNote: z.string().trim().max(200).nullable().optional(),
   /** Préférences de découverte (page Découvrir). Absent = activé, sauf receiveInvites. */
   appearInSuggestions: z.boolean().nullable().optional(),
   detectLinks: z.boolean().nullable().optional(),
