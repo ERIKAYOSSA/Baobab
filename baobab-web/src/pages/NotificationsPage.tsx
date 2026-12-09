@@ -192,7 +192,7 @@ export function NotificationsPage() {
               <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {tr("Suggestions de liens")} ({payload.linkSuggestions?.length})
               </h2>
-              <ul className="space-y-3">
+              <ul className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
                 {(payload.linkSuggestions ?? []).map((s) => (
                   <li key={s.id} className="rounded-2xl border border-primary/30 bg-card p-3">
                     <div className="flex items-center gap-3">
@@ -238,7 +238,7 @@ export function NotificationsPage() {
                 {tr("À approuver (")}
                 {payload.summary.pendingApprovalsCount})
               </h2>
-              <ul className="space-y-3">
+              <ul className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
                 {payload.pendingApprovals.map((item) => {
                   const requesterName = fullName(item.requester) || tr("Quelqu’un");
                   const place = placeOf(item.requester);

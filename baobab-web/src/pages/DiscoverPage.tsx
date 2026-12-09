@@ -49,6 +49,9 @@ function reasonsText(codes: string[]): string {
     same_country: tr("Même pays de naissance"),
     same_ethnicity: tr("Même ethnie"),
     same_clan: tr("Même clan"),
+    public_origin_match: tr("Même lieu d'origine (info confirmée)"),
+    public_residence_match: tr("Même lieu de résidence (info confirmée)"),
+    public_name_match: tr("Nom proche du tien (info confirmée)"),
   };
   return codes.map((c) => labels[c]).filter(Boolean).join(" · ");
 }

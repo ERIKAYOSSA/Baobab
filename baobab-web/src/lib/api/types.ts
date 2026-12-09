@@ -27,6 +27,10 @@ export type ApiPerson = {
   headOfFamily?: boolean | null;
   maritalStatus?: MaritalStatus | null;
   residence?: string | null;
+  residenceCountry?: string | null;
+  residenceRegion?: string | null;
+  residenceCity?: string | null;
+  residenceQuarter?: string | null;
   burialPlace?: string | null;
   ethnicity?: string | null;
   clan?: string | null;
@@ -37,6 +41,7 @@ export type ApiPerson = {
   initiations?: string | null;
   oralHistory?: string | null;
   birthCountry?: string | null;
+  birthRegion?: string | null;
   birthCity?: string | null;
   birthQuarter?: string | null;
   multipleBirth?: "twin" | "triplet" | "quadruplet" | "quintuplet" | null;
@@ -67,6 +72,10 @@ export type PersonProfileUpdate = Partial<
     | "headOfFamily"
     | "maritalStatus"
     | "residence"
+    | "residenceCountry"
+    | "residenceRegion"
+    | "residenceCity"
+    | "residenceQuarter"
     | "burialPlace"
     | "ethnicity"
     | "clan"
@@ -77,6 +86,7 @@ export type PersonProfileUpdate = Partial<
     | "initiations"
     | "oralHistory"
     | "birthCountry"
+    | "birthRegion"
     | "birthCity"
     | "birthQuarter"
     | "multipleBirth"
@@ -97,6 +107,8 @@ export type FamilyTreeEdge = {
   sharedLine?: string;
   uiLabel?: string;
   official?: boolean;
+  /** Personne qui défend cette version quand le lien est contesté. */
+  partyPersonId?: string;
   /** Lien en attente d'approbation (visible seulement par celui qui l'a demandé). */
   provisional?: boolean;
   provisionalPersonId?: string;

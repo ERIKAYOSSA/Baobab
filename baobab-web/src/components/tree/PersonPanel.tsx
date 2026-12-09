@@ -110,8 +110,8 @@ export function PersonPanel({
   ].filter((r) => Boolean(r.value));
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md px-3 pb-[calc(6rem+env(safe-area-inset-bottom,0px))]">
-      <div className="pointer-events-auto max-h-[58dvh] overflow-y-auto rounded-2xl border border-border bg-card/97 shadow-xl backdrop-blur">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md px-3 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:inset-y-0 lg:left-auto lg:right-0 lg:mx-0 lg:w-96 lg:max-w-none lg:px-0 lg:pb-0">
+      <div className="pointer-events-auto max-h-[58dvh] overflow-y-auto rounded-2xl border border-border bg-card/97 shadow-xl backdrop-blur lg:h-full lg:max-h-none lg:rounded-none lg:border-y-0 lg:border-r-0">
         <div className="flex items-start gap-3 px-4 pt-3">
         <div
           className={`flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl font-display text-xl font-semibold ring-4 ${ring} ${
@@ -168,6 +168,13 @@ export function PersonPanel({
               : person.awaitingFrom?.length
                 ? tr("Lien provisoire : en attente de l'approbation de {names}.", { names: person.awaitingFrom.join(", ") })
                 : tr("Lien provisoire : en attente d'approbation.")}
+          </p>
+        )}
+
+        {person.contested && (
+          <p className="mt-3 rounded-xl border border-dashed border-destructive/60 bg-destructive/5 px-3 py-2 text-xs text-foreground">
+            {tr("Lien contesté : les membres de la famille ne sont pas d'accord sur ce lien. Il n'est pas encore officiel.")}
+            {person.contestedLabel?.includes("selon") ? ` ${person.contestedLabel}.` : ""}
           </p>
         )}
 

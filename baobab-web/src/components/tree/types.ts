@@ -29,6 +29,10 @@ export type Person = {
   awaitingFrom?: string[];
   /** C'est à moi d'approuver ce lien (voir Notifications). */
   awaitingYou?: boolean;
+  /** Lien parent contesté : la famille n'est pas d'accord, il reste affiché mais pas encore officiel. */
+  contested?: boolean;
+  /** Version défendue, par exemple « Père selon Amina ». */
+  contestedLabel?: string;
   /** Naissance multiple (jumeaux, triplés…), rang de naissance et signe distinctif. */
   multipleBirth?: "twin" | "triplet" | "quadruplet" | "quintuplet";
   birthRank?: number;

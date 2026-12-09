@@ -100,8 +100,41 @@ export function BottomNav() {
     });
   }, [isAuthenticated, useMocks]);
 
+  const sidebarOrder: Tab["to"][] = ["/tree", "/discover", "/chat", "/notifications", "/me"];
+  const sidebarTabs = sidebarOrder.map((to) => tabs.find((tab) => tab.to === to)).filter((x): x is Tab => Boolean(x));
+
   return (
-    <nav className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
+    <>
+      {/* Ordinateur : menu fixe à gauche */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-border bg-card px-3 py-5 lg:flex">
+        <p className="mb-6 px-3 font-display text-2xl text-foreground">Baobab</p>
+        <nav className="flex flex-1 flex-col gap-1">
+          {sidebarTabs.map((tab) => {
+            const active = pathname.startsWith(tab.to);
+            const Icon = tab.icon;
+            const badge = active ? 0 : tab.to === "/notifications" ? pendingCount : tab.to === "/chat" ? chatCount : 0;
+            return (
+              <NavLink
+                key={tab.to}
+                to={tab.to}
+                className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition ${
+                  active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <Icon className="h-5 w-5" strokeWidth={active ? 2.2 : 1.8} />
+                <span className="flex-1">{tab.label}</span>
+                {badge > 0 ? (
+                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-bold text-accent-foreground">
+                    {badge > 9 ? "9+" : badge}
+                  </span>
+                ) : null}
+              </NavLink>
+            );
+          })}
+        </nav>
+      </aside>
+
+    <nav className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] lg:hidden">
       <div className="flex items-stretch justify-between rounded-3xl border border-border bg-card/95 p-1.5 shadow-[0_8px_32px_-8px_rgba(41,21,8,0.22)] backdrop-blur">
         {tabs.map((tab) => {
           const active = pathname.startsWith(tab.to);
@@ -150,5 +183,6 @@ export function BottomNav() {
         })}
       </div>
     </nav>
+    </>
   );
 }

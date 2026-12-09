@@ -273,6 +273,8 @@ function Node({
           className={`flex ${size} items-center justify-center overflow-hidden rounded-full font-display font-semibold ring-4 transition ${ring} ${
             p.provisional ? "border-2 border-dashed border-accent opacity-80" : ""
           } ${
+            p.contested ? "border-2 border-dashed border-destructive opacity-90" : ""
+          } ${
             isDeceased ? "grayscale" : ""
           } ${selected ? "scale-110 ring-offset-2 ring-offset-background" : ""} ${
             highlight && !p.photoUrl ? "bg-primary text-primary-foreground" : "bg-card text-foreground"
@@ -296,6 +298,11 @@ function Node({
       {p.provisional && (
         <span className="rounded-full border border-dashed border-accent px-1.5 py-px text-[9px] font-semibold text-accent-foreground">
           {tr("Provisoire")}
+        </span>
+      )}
+      {p.contested && (
+        <span className="rounded-full border border-dashed border-destructive px-1.5 py-px text-[9px] font-semibold text-destructive">
+          {tr("Contesté")}
         </span>
       )}
       {p.multipleBirth && (

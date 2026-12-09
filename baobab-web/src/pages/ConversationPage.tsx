@@ -243,7 +243,7 @@ export function ConversationPage() {
   const title = conv ? conversationTitle(conv, person?.id) : tr("Discussion");
 
   return (
-    <div className="mx-auto flex h-dvh max-w-md flex-col bg-background">
+    <div className="mx-auto flex h-dvh max-w-md flex-col bg-background lg:max-w-3xl lg:border-x lg:border-border">
       <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 pb-2 pt-[max(0.75rem,env(safe-area-inset-top,0px))]">
         <button onClick={() => navigate("/chat")} aria-label={tr("Retour")} className="flex h-10 w-10 items-center justify-center rounded-full">
           <ArrowLeft className="h-5 w-5" />

@@ -166,7 +166,7 @@ async function detectBaseConflicts(
     MATCH (req:RelationshipRequest)
     WHERE req.status IN ['pending', 'contested']
       AND (
-      (req.type IN ['FATHER_OF','MOTHER_OF','PARENT_OF'] AND $type IN ['FATHER_OF','MOTHER_OF','PARENT_OF'] AND req.toPersonId = $toPersonId AND req.fromPersonId <> $fromPersonId)
+      (req.type = $type AND $type IN ['FATHER_OF','MOTHER_OF'] AND req.toPersonId = $toPersonId AND req.fromPersonId <> $fromPersonId)
       OR (req.type = 'SIBLING_OF' AND $type IN ['FATHER_OF','MOTHER_OF','PARENT_OF'] AND ((req.fromPersonId = $toPersonId AND req.toPersonId = $fromPersonId) OR (req.fromPersonId = $fromPersonId AND req.toPersonId = $toPersonId)))
     )
     RETURN req.id AS id, req.type AS type

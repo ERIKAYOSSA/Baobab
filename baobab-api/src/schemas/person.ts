@@ -33,6 +33,10 @@ const profileFieldsSchema = z.object({
   headOfFamily: z.boolean().nullable().optional(),
   maritalStatus: maritalStatusSchema.nullable().optional(),
   residence: z.string().trim().max(200).nullable().optional(),
+  residenceCountry: z.string().trim().max(120).nullable().optional(),
+  residenceRegion: z.string().trim().max(120).nullable().optional(),
+  residenceCity: z.string().trim().max(120).nullable().optional(),
+  residenceQuarter: z.string().trim().max(120).nullable().optional(),
   burialPlace: z.string().trim().max(200).nullable().optional(),
   ethnicity: z.string().trim().max(120).nullable().optional(),
   clan: z.string().trim().max(120).nullable().optional(),
@@ -43,6 +47,7 @@ const profileFieldsSchema = z.object({
   initiations: z.string().trim().max(500).nullable().optional(),
   oralHistory: z.string().trim().max(4000).nullable().optional(),
   birthCountry: z.string().trim().max(120).nullable().optional(),
+  birthRegion: z.string().trim().max(120).nullable().optional(),
   birthCity: z.string().trim().max(120).nullable().optional(),
   birthQuarter: z.string().trim().max(120).nullable().optional(),
   /** Rang de naissance dans une naissance multiple (1 = premier né). Le type (jumeaux, triplés…) est géré par le serveur. */

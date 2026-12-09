@@ -30,5 +30,8 @@ export const env = {
   /** Future invite links for living relatives. */
   JWT_INVITE_EXPIRES_IN: process.env.JWT_INVITE_EXPIRES_IN ?? "14d",
   /** @deprecated use JWT_ACCESS_EXPIRES_IN */
-  JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN ?? process.env.JWT_ACCESS_EXPIRES_IN ?? "2h"
+  JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN ?? process.env.JWT_ACCESS_EXPIRES_IN ?? "2h",
+  /** Recherche d'informations publiques (facultatif : sans clé, la fonction est simplement indisponible). */
+  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? "",
+  ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL ?? "claude-sonnet-5-5"
 };

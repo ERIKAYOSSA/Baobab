@@ -205,7 +205,7 @@ export function TreePage() {
   };
 
   return (
-    <div className="flex flex-col">
+    <div className={`flex flex-col ${selected ? "lg:pr-96" : ""}`}>
       <header className="sticky top-0 z-20 border-b border-border bg-background/90 px-4 pb-2 pt-3 backdrop-blur">
         <div className="flex items-center justify-between">
           <div className="flex items-baseline gap-2">
@@ -284,7 +284,7 @@ export function TreePage() {
 
       {selected && (
         <>
-          <div aria-hidden className="h-[45dvh]" />
+          <div aria-hidden className="h-[45dvh] lg:hidden" />
           <PersonPanel
             person={selected}
             onClose={() => setSelectedId(null)}

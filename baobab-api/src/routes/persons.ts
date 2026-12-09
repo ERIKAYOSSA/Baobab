@@ -23,6 +23,7 @@ import {
 } from "../middleware/auth";
 import { canCompleteProfile } from "../services/familyApproval";
 import { checkBirthDateAgainstFamily } from "../services/relationshipConflicts";
+import { getConfirmedPublicInfo, publicSignals } from "../services/publicSearch";
 import { canEditTwins, proposeTwins, unlinkTwin } from "../services/twins";
 
 type PersonParams = { personId: string };
@@ -211,10 +212,16 @@ personsRouter.get("/discover", requireAuth, async (req: AuthenticatedRequest, re
     const candidates = (record.get("candidates") as Array<{ properties: Record<string, unknown> } | null>)
       .filter((n): n is { properties: Record<string, unknown> } => Boolean(n));
 
+    // Mes informations publiques confirmées (seulement si j'ai donné mon accord) : points communs en plus.
+    const publicInfo = await getConfirmedPublicInfo(session, meId).catch(() => []);
+
     const items = candidates
       .map((n) => {
         const p = n.properties;
-        const { score, reasons } = discoveryMatch(me, p);
+        const base = discoveryMatch(me, p);
+        const extra = publicSignals(publicInfo, p);
+        const score = base.score + extra.score;
+        const reasons = [...base.reasons, ...extra.reasons];
         return {
           id: p.id,
           firstName: p.firstName,

@@ -4,7 +4,6 @@ import {
   Crown,
   Settings,
   Camera,
-  ImagePlus,
   UserPlus,
   Copy,
   Trash2,
@@ -17,9 +16,13 @@ import {
   Loader2,
   Save,
   Lock,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
+import { MultiSelectWithOther, PlaceCascade, SelectWithOther } from "../components/form/ProfileSelects";
+import { HONORIFICS, RELIGIONS, ethnicityOptions, languageOptions } from "../lib/geoData";
+import { demonymOptions } from "../lib/culturalData";
 import { useI18n, tr } from "../lib/i18n/I18nProvider";
 import { LOCALES, LOCALE_LABELS, type Locale } from "../lib/i18n/translations";
 import {
@@ -58,6 +61,10 @@ type ProfileForm = {
   headOfFamily: boolean;
   maritalStatus: MaritalStatus;
   residence: string;
+  residenceCountry: string;
+  residenceRegion: string;
+  residenceCity: string;
+  residenceQuarter: string;
   burialPlace: string;
   ethnicity: string;
   clan: string;
@@ -68,6 +75,7 @@ type ProfileForm = {
   initiations: string;
   oralHistory: string;
   birthCountry: string;
+  birthRegion: string;
   birthCity: string;
   birthQuarter: string;
 };
@@ -80,6 +88,10 @@ function formFromPerson(person: NonNullable<ReturnType<typeof useAuth>["person"]
     headOfFamily: Boolean(person?.headOfFamily),
     maritalStatus: person?.maritalStatus ?? "unknown",
     residence: person?.residence ?? "",
+    residenceCountry: person?.residenceCountry ?? "",
+    residenceRegion: person?.residenceRegion ?? "",
+    residenceCity: person?.residenceCity ?? "",
+    residenceQuarter: person?.residenceQuarter ?? "",
     burialPlace: person?.burialPlace ?? "",
     ethnicity: person?.ethnicity ?? "",
     clan: person?.clan ?? "",
@@ -90,6 +102,7 @@ function formFromPerson(person: NonNullable<ReturnType<typeof useAuth>["person"]
     initiations: person?.initiations ?? "",
     oralHistory: person?.oralHistory ?? "",
     birthCountry: person?.birthCountry ?? "",
+    birthRegion: person?.birthRegion ?? "",
     birthCity: person?.birthCity ?? "",
     birthQuarter: person?.birthQuarter ?? "",
   };
@@ -107,8 +120,6 @@ export function ProfilePage() {
   const { t, locale, setLocale } = useI18n();
   const { person, isAuthenticated, useMocks, clearSession, updateLocalPerson, setSession } = useAuth();
   const photoInputRef = useRef<HTMLInputElement>(null);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
-  const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pinBusy, setPinBusy] = useState(false);
@@ -168,26 +179,6 @@ export function ProfilePage() {
     } finally {
       setPhotoBusy(false);
       if (photoInputRef.current) photoInputRef.current.value = "";
-      if (galleryInputRef.current) galleryInputRef.current.value = "";
-    }
-  };
-
-  const onRemovePhoto = async () => {
-    if (!person) return;
-    setPhotoMenuOpen(false);
-    setPhotoBusy(true);
-    try {
-      if (useMocks) {
-        updateLocalPerson({ ...person, photoUrl: null });
-      } else {
-        const res = await updatePerson(person.id, { photoUrl: null });
-        updateLocalPerson(res.data);
-      }
-      toast.success(tr("Photo de profil supprimée"));
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Impossible de supprimer la photo");
-    } finally {
-      setPhotoBusy(false);
     }
   };
 
@@ -202,7 +193,18 @@ export function ProfilePage() {
       socialTitle: (form.socialTitle || null) as SocialTitle | null,
       headOfFamily: form.headOfFamily,
       maritalStatus: form.maritalStatus,
-      residence: form.residence.trim() || null,
+      // Le texte « Quartier, Ville, Région, Pays » reste enregistré pour l'affichage et les suggestions.
+      residence:
+        [form.residenceQuarter, form.residenceCity, form.residenceRegion, form.residenceCountry]
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join(", ") ||
+        form.residence.trim() ||
+        null,
+      residenceCountry: form.residenceCountry.trim() || null,
+      residenceRegion: form.residenceRegion.trim() || null,
+      residenceCity: form.residenceCity.trim() || null,
+      residenceQuarter: form.residenceQuarter.trim() || null,
       burialPlace: form.burialPlace.trim() || null,
       ethnicity: form.ethnicity.trim() || null,
       clan: form.clan.trim() || null,
@@ -213,6 +215,7 @@ export function ProfilePage() {
       initiations: form.initiations.trim() || null,
       oralHistory: form.oralHistory.trim() || null,
       birthCountry: form.birthCountry.trim() || null,
+      birthRegion: form.birthRegion.trim() || null,
       birthCity: form.birthCity.trim() || null,
       birthQuarter: form.birthQuarter.trim() || null,
     };
@@ -226,7 +229,9 @@ export function ProfilePage() {
       }
       const res = await updatePerson(person.id, payload);
       updateLocalPerson(res.data);
-      toast.success(tr("Profil enregistré"));
+      toast.success(tr("Profil enregistré"), {
+        action: { label: tr("Retrouver ma famille"), onClick: () => navigate("/me/family-search") },
+      });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Impossible d’enregistrer le profil");
     } finally {
@@ -251,64 +256,19 @@ export function ProfilePage() {
                 <span className="font-display text-3xl font-semibold">{initials}</span>
               )}
             </div>
-            {/* Galerie : sans « capture », le téléphone ouvre la bibliothèque de photos. */}
-            <input
-              ref={galleryInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                setPhotoMenuOpen(false);
-                void onPickPhoto(e.target.files?.[0] ?? null);
-              }}
-            />
-            {/* Appareil photo (selfie). */}
             <input
               ref={photoInputRef}
               type="file"
               accept="image/*"
               capture="user"
               className="hidden"
-              onChange={(e) => {
-                setPhotoMenuOpen(false);
-                void onPickPhoto(e.target.files?.[0] ?? null);
-              }}
+              onChange={(e) => void onPickPhoto(e.target.files?.[0] ?? null)}
             />
-            {photoMenuOpen && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setPhotoMenuOpen(false)} />
-                <div className="absolute left-1/2 top-full z-40 mt-2 w-56 -translate-x-1/2 overflow-hidden rounded-2xl border border-border bg-card text-left shadow-lg">
-                  <button
-                    type="button"
-                    onClick={() => galleryInputRef.current?.click()}
-                    className="flex w-full items-center gap-2 px-4 py-3 text-sm text-foreground active:bg-muted"
-                  >
-                    <ImagePlus className="h-4 w-4" /> {tr("Choisir dans la galerie")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => photoInputRef.current?.click()}
-                    className="flex w-full items-center gap-2 border-t border-border px-4 py-3 text-sm text-foreground active:bg-muted"
-                  >
-                    <Camera className="h-4 w-4" /> {tr("Prendre une photo")}
-                  </button>
-                  {photoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => void onRemovePhoto()}
-                      className="flex w-full items-center gap-2 border-t border-border px-4 py-3 text-sm text-destructive active:bg-muted"
-                    >
-                      <Trash2 className="h-4 w-4" /> {tr("Supprimer la photo")}
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
             <button
               type="button"
               aria-label={tr("Changer la photo")}
               disabled={photoBusy}
-              onClick={() => setPhotoMenuOpen((v) => !v)}
+              onClick={() => photoInputRef.current?.click()}
               className="absolute -bottom-1 right-0 flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-foreground ring-2 ring-background disabled:opacity-60"
             >
               {photoBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
@@ -432,12 +392,12 @@ export function ProfilePage() {
         </div>
         <div className="space-y-3">
           <Field label={tr("Surnom")} value={form.nickname} onChange={(v) => setField("nickname", v)} />
-          <Field
+          <MultiSelectWithOther
             label={tr("Titres honorifiques")}
-            hint={tr("Séparés par des virgules")}
-            value={form.honorifics}
-            onChange={(v) => setField("honorifics", v)}
-            placeholder={tr("Nana, Chef de canton…")}
+            values={splitList(form.honorifics)}
+            options={HONORIFICS}
+            onChange={(v) => setField("honorifics", v.join(", "))}
+            otherPlaceholder={tr("Ton titre")}
           />
           <div>
             <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">{tr("Statut social")}
@@ -478,12 +438,37 @@ export function ProfilePage() {
               ))}
             </select>
           </div>
-          <Field
-            label={tr("Lieu d'habitation")}
-            value={form.residence}
-            onChange={(v) => setField("residence", v)}
-            placeholder={tr("Ville, pays")}
-          />
+          <div className="rounded-2xl border border-border p-3">
+            <p className="mb-2 text-[11px] uppercase tracking-wider text-muted-foreground">{tr("Lieu d'habitation")}</p>
+            {form.residence.trim() && !form.residenceCountry && !form.residenceCity && (
+              <p className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  {tr("Valeur actuelle :")} {form.residence}
+                </span>
+                <button type="button" onClick={() => setField("residence", "")} className="shrink-0 text-primary underline">
+                  {tr("Effacer")}
+                </button>
+              </p>
+            )}
+            <PlaceCascade
+              countryLabel={tr("Pays d'habitation")}
+              value={{
+                country: form.residenceCountry,
+                region: form.residenceRegion,
+                city: form.residenceCity,
+                quarter: form.residenceQuarter,
+              }}
+              onChange={(p) =>
+                setForm((prev) => ({
+                  ...prev,
+                  residenceCountry: p.country,
+                  residenceRegion: p.region,
+                  residenceCity: p.city,
+                  residenceQuarter: p.quarter,
+                }))
+              }
+            />
+          </div>
           <Field
             label={tr("Sépulture")}
             hint={tr("Si décédé(e)")}
@@ -520,27 +505,50 @@ export function ProfilePage() {
         <p className="mb-3 text-[11px] text-muted-foreground">{tr("Ces informations enrichissent ta fiche et aident au rapprochement familial. Elles apparaissent dans Mon Arbre quand elles sont renseignées.")}
         </p>
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            <Field label={tr("Pays de naissance")} value={form.birthCountry} onChange={(v) => setField("birthCountry", v)} />
-            <Field label={tr("Ville")} value={form.birthCity} onChange={(v) => setField("birthCity", v)} />
-          </div>
-          <Field label={tr("Quartier")} value={form.birthQuarter} onChange={(v) => setField("birthQuarter", v)} />
-          <Field label={tr("Ethnie")} value={form.ethnicity} onChange={(v) => setField("ethnicity", v)} />
+          <PlaceCascade
+            value={{ country: form.birthCountry, region: form.birthRegion, city: form.birthCity, quarter: form.birthQuarter }}
+            onChange={(p) =>
+              setForm((prev) => ({
+                ...prev,
+                birthCountry: p.country,
+                birthRegion: p.region,
+                birthCity: p.city,
+                birthQuarter: p.quarter,
+              }))
+            }
+          />
+          <SelectWithOther
+            label={tr("Ethnie")}
+            value={form.ethnicity}
+            options={ethnicityOptions(form.birthCountry, splitList(form.nationalities))}
+            placeholder={tr("Choisir l'ethnie")}
+            otherPlaceholder={tr("Ton ethnie")}
+            onChange={(v) => setField("ethnicity", v)}
+          />
           <Field label={tr("Clan")} value={form.clan} onChange={(v) => setField("clan", v)} />
-            
-          <Field
+          <Field label={tr("Totem")} value={form.totem} onChange={(v) => setField("totem", v)} />
+          <MultiSelectWithOther
             label={tr("Nationalités")}
-            hint={tr("Séparées par des virgules")}
-            value={form.nationalities}
-            onChange={(v) => setField("nationalities", v)}
+            values={splitList(form.nationalities)}
+            options={demonymOptions(person?.gender === "female" ? "f" : "m")}
+            onChange={(v) => setField("nationalities", v.join(", "))}
+            otherPlaceholder={tr("Ta nationalité")}
           />
-          <Field
+          <MultiSelectWithOther
             label={tr("Langues")}
-            hint={tr("Séparées par des virgules")}
-            value={form.languages}
-            onChange={(v) => setField("languages", v)}
+            values={splitList(form.languages)}
+            options={languageOptions(form.birthCountry, splitList(form.nationalities))}
+            onChange={(v) => setField("languages", v.join(", "))}
+            otherPlaceholder={tr("Ta langue")}
           />
-          <Field label={tr("Religion")} value={form.religion} onChange={(v) => setField("religion", v)} />
+          <SelectWithOther
+            label={tr("Religion")}
+            value={form.religion}
+            options={RELIGIONS}
+            placeholder={tr("Choisir (facultatif)")}
+            otherPlaceholder={tr("Ta religion")}
+            onChange={(v) => setField("religion", v)}
+          />
           <Field label={tr("Initiations")} value={form.initiations} onChange={(v) => setField("initiations", v)} />
           <div>
             <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">{tr("Histoire orale")}
@@ -561,6 +569,22 @@ export function ProfilePage() {
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tr("Enregistrer le profil")}
           </button>
         </div>
+      </section>
+
+      <section className="mx-3 mt-3 rounded-3xl border border-border bg-card p-4">
+        <h2 className="mb-1 flex items-center gap-2 font-display text-base">
+          <Sparkles className="h-4 w-4 text-primary" /> {tr("Retrouver ma famille avec l'IA")}
+        </h2>
+        <p className="mb-3 text-xs text-muted-foreground">
+          {tr("Avec ton accord, une IA cherche des informations publiques sur toi. Tu valides chaque résultat avant qu'il serve à te proposer des proches.")}
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate("/me/family-search")}
+          className="min-h-11 w-full rounded-xl border border-border text-sm font-medium"
+        >
+          {tr("Lancer la recherche")}
+        </button>
       </section>
 
       <section className="mx-3 mt-3 rounded-3xl border border-border bg-card p-4">

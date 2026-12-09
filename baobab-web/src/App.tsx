@@ -13,6 +13,7 @@ import { ProfilePage } from "./pages/ProfilePage";
 import { InvitePage } from "./pages/InvitePage";
 import { ChatPage } from "./pages/ChatPage";
 import { ConversationPage } from "./pages/ConversationPage";
+import { ProfileSearchPage } from "./pages/ProfileSearchPage";
 
 export default function App() {
   return (
@@ -31,6 +32,7 @@ export default function App() {
               <Route path="/chat" element={<ChatPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/me" element={<ProfilePage />} />
+              <Route path="/me/family-search" element={<ProfileSearchPage />} />
             </Route>
             <Route path="/profile" element={<Navigate to="/me" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />

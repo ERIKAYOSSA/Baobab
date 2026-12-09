@@ -8,3 +8,4 @@ export * from "./relationshipRequestsApi";
 export * from "./mapFamilyTree";
 export * from "./chatApi";
 export * from "./pushApi";
+export * from "./profileSearchApi";

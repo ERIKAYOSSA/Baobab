@@ -12,6 +12,8 @@ export type FamilyTreeEdge = {
   sharedLine?: string;
   uiLabel?: string;
   official?: boolean;
+  /** Version contestée : la personne qui la défend (sert à afficher d'abord la version du consultant). */
+  partyPersonId?: string;
   /** Lien en attente d'approbation, affiché seulement à celui qui l'a demandé. */
   provisional?: boolean;
   /** La personne affichée en provisoire (l'autre partie, pas celui qui consulte). */
@@ -210,7 +212,8 @@ export async function buildFamilyTree(
       line: rel.properties?.line as string | undefined,
       sharedLine: rel.properties?.sharedLine as string | undefined,
       uiLabel: (rel.properties?.partyAppellation as string | undefined) || edgeLabel(relType),
-      official: rel.properties?.official === false ? false : undefined
+      official: rel.properties?.official === false ? false : undefined,
+      partyPersonId: rel.properties?.partyPersonId as string | undefined
     });
   }
 

@@ -60,23 +60,14 @@ export function personFromApi(p: ApiPerson, extras: Partial<Person> = {}): Perso
   };
 }
 
-export function mapFamilyTreeToPeople(tree: FamilyTreeResult): {
-  people: Person[];
-  meId: string;
-  familyName: string;
-} {
-  const meId = String(tree.root.id);
-  const edges = tree.edges ?? [];
-  const nodes = tree.nodes?.length ? tree.nodes : [tree.root];
+type ParentSlots = { fatherId?: string; motherId?: string; contested: Array<{ id: string; label?: string }> };
 
-  const people = nodes.map((node) => mapNode(node, edges, meId));
-  const familyName = tree.root.lastName?.trim() || "Ma famille";
-
-  return { people, meId, familyName };
-}
-
-function mapNode(node: FamilyTreeNode, edges: FamilyTreeEdge[], meId: string): Person {
-  const id = String(node.id);
+/**
+ * Père et mère d'une personne. Si un rôle n'a aucun lien officiel mais une version contestée
+ * (la famille n'est pas d'accord), on l'affiche quand même, marquée « contesté » : elle ne disparaît plus.
+ * La version défendue par le consultant passe en premier.
+ */
+function resolveParents(edges: FamilyTreeEdge[], id: string, meId: string): ParentSlots {
   let fatherId: string | undefined;
   let motherId: string | undefined;
 
@@ -87,6 +78,51 @@ function mapNode(node: FamilyTreeNode, edges: FamilyTreeEdge[], meId: string): P
     else if (!fatherId) fatherId = e.fromPersonId;
     else if (!motherId && e.fromPersonId !== fatherId) motherId = e.fromPersonId;
   }
+
+  const contested: ParentSlots["contested"] = [];
+  const disputed = edges
+    .filter((e) => PARENT_TYPES.has(e.type) && e.toPersonId === id && e.official === false)
+    .sort((a, b) => Number(b.partyPersonId === meId) - Number(a.partyPersonId === meId));
+  for (const e of disputed) {
+    if (e.fromPersonId === fatherId || e.fromPersonId === motherId) continue;
+    if (e.type === "FATHER_OF" ? !fatherId : e.type === "MOTHER_OF" ? false : !fatherId) {
+      fatherId = e.fromPersonId;
+      contested.push({ id: e.fromPersonId, label: e.uiLabel });
+    } else if (e.type === "MOTHER_OF" ? !motherId : e.type === "PARENT_OF" ? !motherId : false) {
+      motherId = e.fromPersonId;
+      contested.push({ id: e.fromPersonId, label: e.uiLabel });
+    }
+  }
+  return { fatherId, motherId, contested };
+}
+
+export function mapFamilyTreeToPeople(tree: FamilyTreeResult): {
+  people: Person[];
+  meId: string;
+  familyName: string;
+} {
+  const meId = String(tree.root.id);
+  const edges = tree.edges ?? [];
+  const nodes = tree.nodes?.length ? tree.nodes : [tree.root];
+
+  const contestedLabels = new Map<string, string>();
+  for (const n of nodes) {
+    for (const c of resolveParents(edges, String(n.id), meId).contested) contestedLabels.set(c.id, c.label ?? "");
+  }
+  const people = nodes.map((node) => mapNode(node, edges, meId, contestedLabels));
+  const familyName = tree.root.lastName?.trim() || "Ma famille";
+
+  return { people, meId, familyName };
+}
+
+function mapNode(
+  node: FamilyTreeNode,
+  edges: FamilyTreeEdge[],
+  meId: string,
+  contestedLabels: Map<string, string>,
+): Person {
+  const id = String(node.id);
+  const { fatherId, motherId } = resolveParents(edges, id, meId);
 
   const spouseIds = uniqueIds(
     edges
@@ -128,6 +164,8 @@ function mapNode(node: FamilyTreeNode, edges: FamilyTreeEdge[], meId: string): P
     provisional: provisionalEdge ? true : undefined,
     awaitingFrom: provisionalEdge?.awaitingFrom?.length ? provisionalEdge.awaitingFrom : undefined,
     awaitingYou: provisionalEdge?.awaitingYou ? true : undefined,
+    contested: contestedLabels.has(id) ? true : undefined,
+    contestedLabel: contestedLabels.get(id) || undefined,
     createdBy: node.createdBy ?? undefined,
     unclaimed: node.accountStatus === "unclaimed",
     ...profile,
