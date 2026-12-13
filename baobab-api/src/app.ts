@@ -10,6 +10,8 @@ import { notificationsRouter } from "./routes/notifications";
 import { adminRouter } from "./routes/admin";
 import { chatRouter } from "./routes/chat";
 import { profileSearchRouter } from "./routes/profileSearch";
+import { pushRouter } from "./routes/push";
+import { originSearchRouter } from "./routes/originSearch";
 
 const app = express();
 
@@ -47,6 +49,7 @@ app.get("/", (_req, res) => {
       "/auth/change-pin",
       "/notifications",
       "/profile-search",
+      "/origin-search",
       "/persons/:personId/family-tree/export?format=svg",
       "/admin/diagnostics"
     ]
@@ -63,6 +66,8 @@ app.use("/notifications", notificationsRouter);
 app.use("/admin", adminRouter);
 app.use("/chat", chatRouter);
 app.use("/profile-search", profileSearchRouter);
+app.use("/push", pushRouter);
+app.use("/origin-search", originSearchRouter);
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const message = err instanceof Error ? err.message : "Unexpected error";

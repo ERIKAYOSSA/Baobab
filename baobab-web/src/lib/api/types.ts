@@ -225,6 +225,7 @@ export type NotificationsPayload = {
   summary: {
     pendingApprovalsCount: number;
     suggestionsCount?: number;
+    originMatchesCount?: number;
     myPendingRequestsCount: number;
   };
 };

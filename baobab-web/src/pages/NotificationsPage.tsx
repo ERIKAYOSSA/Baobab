@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import {
   GitBranch,
@@ -81,6 +82,7 @@ const demoItems = [
 ];
 
 export function NotificationsPage() {
+  const navigate = useNavigate();
   const linkRequests = useLinkRequests();
   const { useMocks, isAuthenticated, person } = useAuth();
   const [payload, setPayload] = useState<NotificationsPayload | null>(null);
@@ -187,6 +189,17 @@ export function NotificationsPage() {
 
       {payload && (
         <>
+          {(payload.summary.originMatchesCount ?? 0) > 0 && (
+            <button
+              onClick={() => navigate("/me/origin-search")}
+              className="mx-3 mt-3 flex min-h-11 w-[calc(100%-1.5rem)] items-center justify-between gap-2 rounded-2xl border border-primary/30 bg-primary/5 px-3 text-left text-sm font-medium text-foreground"
+            >
+              <span>
+                {tr("Nouvelle correspondance dans tes recherches")} ({payload.summary.originMatchesCount})
+              </span>
+              <span className="text-primary">{tr("Voir")}</span>
+            </button>
+          )}
           {(payload.linkSuggestions ?? []).length > 0 && (
             <section className="px-3 pt-3">
               <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

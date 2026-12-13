@@ -573,6 +573,22 @@ export function ProfilePage() {
 
       <section className="mx-3 mt-3 rounded-3xl border border-border bg-card p-4">
         <h2 className="mb-1 flex items-center gap-2 font-display text-base">
+          <Sparkles className="h-4 w-4 text-primary" /> {tr("Retrouver un parent ou un enfant")}
+        </h2>
+        <p className="mb-3 text-xs text-muted-foreground">
+          {tr("Décris ce que tu sais : Baobab le compare avec les recherches des autres membres. Personne n'est identifié sans l'accord des deux.")}
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate("/me/origin-search")}
+          className="min-h-11 w-full rounded-xl border border-border text-sm font-medium"
+        >
+          {tr("Ouvrir mes recherches")}
+        </button>
+      </section>
+
+      <section className="mx-3 mt-3 rounded-3xl border border-border bg-card p-4">
+        <h2 className="mb-1 flex items-center gap-2 font-display text-base">
           <Sparkles className="h-4 w-4 text-primary" /> {tr("Retrouver ma famille avec l'IA")}
         </h2>
         <p className="mb-3 text-xs text-muted-foreground">

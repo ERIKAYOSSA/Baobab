@@ -194,10 +194,12 @@ export function PlaceCascade({
   value,
   onChange,
   countryLabel,
+  hideQuarter,
 }: {
   value: PlaceValue;
   onChange: (next: PlaceValue) => void;
   countryLabel?: string;
+  hideQuarter?: boolean;
 }) {
   const { country, region, city, quarter } = value;
   const regions = regionsForCountry(country);
@@ -234,6 +236,7 @@ export function PlaceCascade({
         otherPlaceholder={tr("Nom de la ville")}
         onChange={(v) => onChange({ ...value, city: v, quarter: "" })}
       />
+      {!hideQuarter && (
       <SelectWithOther
         key={`quarter-${country}-${city}`}
         label={tr("Quartier")}
@@ -244,6 +247,7 @@ export function PlaceCascade({
         otherPlaceholder={tr("Nom du quartier ou repère")}
         onChange={(v) => onChange({ ...value, quarter: v })}
       />
+      )}
     </div>
   );
 }

@@ -28,6 +28,10 @@ const TEXT = {
     fr: { title: "Nouvelle demande de lien", body: "Ouvre Baobab pour répondre." },
     en: { title: "New link request", body: "Open Baobab to reply." }
   },
+  origin_match: {
+    fr: { title: "Nouvelle information", body: "Ouvre Baobab pour la consulter." },
+    en: { title: "New information", body: "Open Baobab to view it." }
+  },
   link_suggestion: {
     fr: { title: "Un proche a peut-être un lien avec toi", body: "Ouvre Baobab pour répondre." },
     en: { title: "A relative may be linked to you too", body: "Open Baobab to reply." }

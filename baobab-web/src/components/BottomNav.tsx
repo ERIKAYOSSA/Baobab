@@ -44,6 +44,7 @@ export function BottomNav() {
           setPendingCount(
             (res.data.summary.pendingApprovalsCount ?? 0) +
               (res.data.summary.suggestionsCount ?? 0) +
+              (res.data.summary.originMatchesCount ?? 0) +
               countUnseenReplies(res.data.myRequests),
           );
         })
@@ -78,10 +79,14 @@ export function BottomNav() {
             setPendingCount(
               (res.data.summary.pendingApprovalsCount ?? 0) +
                 (res.data.summary.suggestionsCount ?? 0) +
+                (res.data.summary.originMatchesCount ?? 0) +
                 countUnseenReplies(res.data.myRequests),
             ),
           )
           .catch(() => undefined);
+        if (event.kind === "origin_match") {
+          toast(tr("Nouvelle information dans tes recherches"), { description: tr("Ouvre Profil › Retrouver un parent ou un enfant.") });
+        }
         if (event.kind === "link_suggestion") {
           toast(tr("Un proche a peut-être un lien avec toi"), { description: tr("Ouvre tes notifications pour répondre.") });
         }
