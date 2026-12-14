@@ -5,6 +5,7 @@ import { env } from "../config/env";
 import { pushToPeople } from "./chatStream";
 import { pushRequestEvent } from "./push";
 import { parseBirth } from "./relationshipConflicts";
+import { explainAnthropicError } from "./anthropicErrors";
 
 /**
  * Recherche d'origines : retrouver un membre de sa famille à partir de ce qu'on sait de lui.
@@ -842,7 +843,7 @@ export async function findWebLeads(session: Session, ownerId: string, noticeId: 
   } catch {
     throw new OriginError(504, "La recherche a pris trop de temps. Réessaie plus tard.");
   }
-  if (!res.ok) throw new OriginError(502, "Le service de recherche est momentanément indisponible.");
+  if (!res.ok) throw new OriginError(502, await explainAnthropicError("originSearch", res));
   const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
 
   const text = (data.content ?? [])

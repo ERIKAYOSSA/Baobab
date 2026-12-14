@@ -3,6 +3,7 @@ import type { Session } from "neo4j-driver";
 import { z } from "zod";
 import { env } from "../config/env";
 import { parseBirth } from "./relationshipConflicts";
+import { explainAnthropicError } from "./anthropicErrors";
 
 /**
  * Recherche d'informations PUBLIQUES sur l'utilisateur lui-même, avec son accord.
@@ -231,7 +232,7 @@ async function askModel(person: Record<string, unknown>): Promise<z.infer<typeof
   } catch {
     throw new SearchError(504, "La recherche a pris trop de temps. Réessaie plus tard.");
   }
-  if (!res.ok) throw new SearchError(502, "Le service de recherche est momentanément indisponible.");
+  if (!res.ok) throw new SearchError(502, await explainAnthropicError("publicSearch", res));
   const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
   return parseItems(data.content ?? []);
 }
