@@ -33,8 +33,8 @@ export default function App() {
               <Route path="/chat" element={<ChatPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/me" element={<ProfilePage />} />
-              <Route path="/me/family-search" element={<ProfileSearchPage />} />
-              <Route path="/me/origin-search" element={<OriginSearchPage />} />
+              <Route path="/discover/family-search" element={<ProfileSearchPage />} />
+              <Route path="/discover/origin-search" element={<OriginSearchPage />} />
             </Route>
             <Route path="/profile" element={<Navigate to="/me" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />

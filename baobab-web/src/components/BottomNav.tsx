@@ -100,7 +100,7 @@ export function BottomNav() {
           )
           .catch(() => undefined);
         if (event.kind === "origin_match") {
-          toast(tr("Nouvelle information dans tes recherches"), { description: tr("Ouvre Profil › Retrouver un parent ou un enfant.") });
+          toast(tr("Nouvelle information dans tes recherches"), { description: tr("Ouvre Découvrir › Retrouver ma famille.") });
         }
         if (event.kind === "link_suggestion") {
           toast(tr("Un proche a peut-être un lien avec toi"), { description: tr("Ouvre tes notifications pour répondre.") });

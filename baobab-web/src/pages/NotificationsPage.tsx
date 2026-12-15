@@ -191,7 +191,7 @@ export function NotificationsPage() {
         <>
           {(payload.summary.originMatchesCount ?? 0) > 0 && (
             <button
-              onClick={() => navigate("/me/origin-search")}
+              onClick={() => navigate("/discover/origin-search")}
               className="mx-3 mt-3 flex min-h-11 w-[calc(100%-1.5rem)] items-center justify-between gap-2 rounded-2xl border border-primary/30 bg-primary/5 px-3 text-left text-sm font-medium text-foreground"
             >
               <span>

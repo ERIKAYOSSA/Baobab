@@ -432,6 +432,40 @@ export function DiscoverPage() {
       </header>
 
       <div className="space-y-4 p-4">
+        {isAuthenticated && !useMocks && (
+          <Card title={tr("Retrouver ma famille")} subtitle={tr("Deux façons de chercher")} icon={Users}>
+            <div className="space-y-3">
+              <div>
+                <p className="text-sm font-medium text-foreground">{tr("Retrouver un parent ou un enfant")}</p>
+                <p className="mb-2 mt-0.5 text-xs text-muted-foreground">
+                  {tr("Décris ce que tu sais : Baobab le compare avec les recherches des autres membres. Personne n'est identifié sans l'accord des deux.")}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate("/discover/origin-search")}
+                  className="min-h-11 w-full rounded-xl border border-border text-sm font-medium"
+                >
+                  {tr("Ouvrir mes recherches")}
+                </button>
+              </div>
+              <div className="border-t border-border pt-3">
+                <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                  <Sparkles className="h-4 w-4 text-primary" /> {tr("Retrouver ma famille avec l'IA")}
+                </p>
+                <p className="mb-2 mt-0.5 text-xs text-muted-foreground">
+                  {tr("Avec ton accord, une IA cherche des informations publiques sur toi. Tu valides chaque résultat avant qu'il serve à te proposer des proches.")}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate("/discover/family-search")}
+                  className="min-h-11 w-full rounded-xl border border-border text-sm font-medium"
+                >
+                  {tr("Lancer la recherche")}
+                </button>
+              </div>
+            </div>
+          </Card>
+        )}
         {searched && (
           <Card
             title={tr("Résultats")}

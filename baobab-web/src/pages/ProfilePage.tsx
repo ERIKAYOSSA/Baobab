@@ -17,7 +17,6 @@ import {
   Loader2,
   Save,
   Lock,
-  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
@@ -253,7 +252,7 @@ export function ProfilePage() {
       const res = await updatePerson(person.id, payload);
       updateLocalPerson(res.data);
       toast.success(tr("Profil enregistré"), {
-        action: { label: tr("Retrouver ma famille"), onClick: () => navigate("/me/family-search") },
+        action: { label: tr("Retrouver ma famille"), onClick: () => navigate("/discover/family-search") },
       });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Impossible d’enregistrer le profil");
@@ -637,38 +636,6 @@ export function ProfilePage() {
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tr("Enregistrer le profil")}
           </button>
         </div>
-      </section>
-
-      <section className="mx-3 mt-3 rounded-3xl border border-border bg-card p-4">
-        <h2 className="mb-1 flex items-center gap-2 font-display text-base">
-          <Sparkles className="h-4 w-4 text-primary" /> {tr("Retrouver un parent ou un enfant")}
-        </h2>
-        <p className="mb-3 text-xs text-muted-foreground">
-          {tr("Décris ce que tu sais : Baobab le compare avec les recherches des autres membres. Personne n'est identifié sans l'accord des deux.")}
-        </p>
-        <button
-          type="button"
-          onClick={() => navigate("/me/origin-search")}
-          className="min-h-11 w-full rounded-xl border border-border text-sm font-medium"
-        >
-          {tr("Ouvrir mes recherches")}
-        </button>
-      </section>
-
-      <section className="mx-3 mt-3 rounded-3xl border border-border bg-card p-4">
-        <h2 className="mb-1 flex items-center gap-2 font-display text-base">
-          <Sparkles className="h-4 w-4 text-primary" /> {tr("Retrouver ma famille avec l'IA")}
-        </h2>
-        <p className="mb-3 text-xs text-muted-foreground">
-          {tr("Avec ton accord, une IA cherche des informations publiques sur toi. Tu valides chaque résultat avant qu'il serve à te proposer des proches.")}
-        </p>
-        <button
-          type="button"
-          onClick={() => navigate("/me/family-search")}
-          className="min-h-11 w-full rounded-xl border border-border text-sm font-medium"
-        >
-          {tr("Lancer la recherche")}
-        </button>
       </section>
 
       <section className="mx-3 mt-3 rounded-3xl border border-border bg-card p-4">
