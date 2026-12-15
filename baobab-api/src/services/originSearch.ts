@@ -6,6 +6,7 @@ import { pushToPeople } from "./chatStream";
 import { pushRequestEvent } from "./push";
 import { parseBirth } from "./relationshipConflicts";
 import { explainAnthropicError } from "./anthropicErrors";
+import { lookupRegistered } from "./personLookup";
 
 /**
  * Recherche d'origines : retrouver un membre de sa famille à partir de ce qu'on sait de lui.
@@ -787,24 +788,12 @@ const leadSchema = z.object({
   note: z.string().trim().max(400).default("")
 });
 
-export async function findWebLeads(session: Session, ownerId: string, noticeId: string): Promise<WebLead[]> {
+/** Cœur commun : limites, appel au modèle, filtrage des pistes, enregistrement de l'heure de la recherche. */
+async function runWebLeads(session: Session, ownerId: string, description: string): Promise<WebLead[]> {
   if (!env.ANTHROPIC_API_KEY) throw new OriginError(503, "La recherche sur le web n'est pas disponible pour le moment.");
 
   const profile = await loadOwner(session, ownerId);
   assertAdult(profile);
-
-  const r = await session.run(
-    `MATCH (:Person {id: $ownerId})-[:HAS_ORIGIN_SEARCH]->(n:OriginSearch {id: $noticeId, status: "active"}) RETURN n`,
-    { ownerId, noticeId }
-  );
-  if (r.records.length === 0) throw new OriginError(404, "Recherche introuvable");
-  const notice = toNotice(r.records[0].get("n").properties as Record<string, unknown>);
-  if (notice.kind !== "seeking_relative") {
-    throw new OriginError(
-      403,
-      "Pour la recherche d'un parent ou d'un enfant, seule la correspondance entre membres est proposée, afin de protéger les personnes qui ont demandé le secret."
-    );
-  }
 
   const person = await session.run(`MATCH (p:Person {id: $ownerId}) RETURN p.originWebRuns AS runs`, { ownerId });
   const cut = new Date(Date.now() - THIRTY_DAYS_MS).toISOString();
@@ -813,18 +802,6 @@ export async function findWebLeads(session: Session, ownerId: string, noticeId: 
   if (runs.length >= MAX_WEB_RUNS_PER_30_DAYS) {
     throw new OriginError(429, "Tu as atteint la limite de recherches web de ce mois. Réessaie plus tard.");
   }
-
-  const description = [
-    `Relation avec la personne recherchée : ${RELATION_LABEL[notice.relation ?? "other"]}`,
-    notice.firstNames.length ? `Prénoms possibles : ${notice.firstNames.join(", ")}` : "",
-    notice.lastNames.length ? `Noms possibles : ${notice.lastNames.join(", ")}` : "",
-    notice.parentBirth ? `Naissance approximative : ${notice.parentBirth}` : "",
-    notice.targetCity || notice.targetCountry ? `Lieu de naissance : ${[notice.targetCity, notice.targetCountry].filter(Boolean).join(", ")}` : "",
-    notice.originCountry ? `Origine : ${notice.originCountry}` : "",
-    notice.contextNames.length ? `Proches en commun : ${notice.contextNames.join(", ")}` : ""
-  ]
-    .filter(Boolean)
-    .join("\n");
 
   let res: Response;
   try {
@@ -877,4 +854,74 @@ export async function findWebLeads(session: Session, ownerId: string, noticeId: 
   // Les pistes ne sont jamais enregistrées : on ne garde que l'heure de la recherche (limite mensuelle).
   await session.run(`MATCH (p:Person {id: $ownerId}) SET p.originWebRuns = $runs`, { ownerId, runs: [...runs, new Date().toISOString()] });
   return leads;
+}
+
+/** Pistes pour une recherche enregistrée d'un autre membre de la famille. */
+export async function findWebLeads(session: Session, ownerId: string, noticeId: string): Promise<WebLead[]> {
+  const r = await session.run(
+    `MATCH (:Person {id: $ownerId})-[:HAS_ORIGIN_SEARCH]->(n:OriginSearch {id: $noticeId, status: "active"}) RETURN n`,
+    { ownerId, noticeId }
+  );
+  if (r.records.length === 0) throw new OriginError(404, "Recherche introuvable");
+  const notice = toNotice(r.records[0].get("n").properties as Record<string, unknown>);
+  if (notice.kind !== "seeking_relative") {
+    throw new OriginError(
+      403,
+      "Pour la recherche d'un parent ou d'un enfant, seule la correspondance entre membres est proposée, afin de protéger les personnes qui ont demandé le secret."
+    );
+  }
+
+  const description = [
+    `Relation avec la personne recherchée : ${RELATION_LABEL[notice.relation ?? "other"]}`,
+    notice.firstNames.length ? `Prénoms possibles : ${notice.firstNames.join(", ")}` : "",
+    notice.lastNames.length ? `Noms possibles : ${notice.lastNames.join(", ")}` : "",
+    notice.parentBirth ? `Naissance approximative : ${notice.parentBirth}` : "",
+    notice.targetCity || notice.targetCountry ? `Lieu de naissance : ${[notice.targetCity, notice.targetCountry].filter(Boolean).join(", ")}` : "",
+    notice.originCountry ? `Origine : ${notice.originCountry}` : "",
+    notice.contextNames.length ? `Proches en commun : ${notice.contextNames.join(", ")}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return runWebLeads(session, ownerId, description);
+}
+
+// ---------- Élargir la recherche d'un proche non trouvé dans Baobab ----------
+export const webSearchSchema = z
+  .object({
+    query: z.string().trim().max(120).default(""),
+    country: z.string().trim().max(120).default(""),
+    city: z.string().trim().max(120).default(""),
+    birthYear: z.string().trim().max(4).default(""),
+    /** L'utilisateur confirme que, parmi les membres trouvés dans Baobab, aucun n'est la personne cherchée. */
+    confirmNotListed: z.boolean().default(false)
+  })
+  .superRefine((v, ctx) => {
+    if (v.query.length < 2) ctx.addIssue({ code: "custom", path: ["query"], message: "Indique le nom de la personne à rechercher" });
+    if (v.birthYear && !/^\d{4}$/.test(v.birthYear)) ctx.addIssue({ code: "custom", path: ["birthYear"], message: "Année sur 4 chiffres" });
+  });
+
+export type WebSearchInput = z.infer<typeof webSearchSchema>;
+
+/**
+ * Seulement APRÈS la recherche dans Baobab : si des membres correspondent, l'utilisateur doit d'abord confirmer
+ * qu'aucun n'est la personne cherchée. Mêmes limites que les autres pistes : sources généalogiques publiques,
+ * jamais de réseaux sociaux ni de coordonnées, majeurs uniquement, 10 recherches par mois.
+ */
+export async function webSearchForPerson(session: Session, ownerId: string, input: WebSearchInput): Promise<WebLead[]> {
+  const registered = await lookupRegistered(session, ownerId, input.query, 5);
+  if (registered.length > 0 && !input.confirmNotListed) {
+    throw new OriginError(
+      409,
+      "Des membres de Baobab correspondent à ce nom : regarde-les d'abord. Si aucun n'est la personne cherchée, confirme-le pour élargir la recherche."
+    );
+  }
+  const description = [
+    "Relation avec la personne recherchée : membre de ma famille (lien précis non indiqué)",
+    `Nom recherché : ${input.query}`,
+    input.birthYear ? `Naissance approximative : ${input.birthYear}` : "",
+    input.city || input.country ? `Lieu : ${[input.city, input.country].filter(Boolean).join(", ")}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return runWebLeads(session, ownerId, description);
 }

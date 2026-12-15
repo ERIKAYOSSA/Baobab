@@ -12,16 +12,23 @@ import {
   User,
   Globe,
   Loader2,
+  Link2,
+  ExternalLink,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "../lib/auth/AuthProvider";
 import {
   ApiError,
   getDiscover,
+  lookupPersons,
   proposeLink,
   searchPersons,
+  searchWebForPerson,
   suggestNames,
   type ApiPerson,
+  type LookupPerson,
+  type OriginWebLead,
   type DiscoverItem,
   type DiscoverResult,
   type ProposeDirection,
@@ -157,12 +164,13 @@ function LinkSheet({
 
 export function DiscoverPage() {
   const { useMocks, isAuthenticated, person: me } = useAuth();
+  const navigate = useNavigate();
   const [nameQuery, setNameQuery] = useState("");
   const [typeahead, setTypeahead] = useState<ApiPerson[]>([]);
   const [typeaheadOpen, setTypeaheadOpen] = useState(false);
   const [country, setCountry] = useState("");
   const [ethnicity, setEthnicity] = useState("");
-  const [results, setResults] = useState<ApiPerson[]>([]);
+  const [results, setResults] = useState<LookupPerson[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [discover, setDiscover] = useState<DiscoverResult | null>(null);
@@ -170,6 +178,12 @@ export function DiscoverPage() {
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [linkTarget, setLinkTarget] = useState<{ id: string; firstName: string; lastName: string } | null>(null);
   const [sending, setSending] = useState(false);
+  // Élargir la recherche avec l'IA (seulement quand la personne n'est pas trouvée dans Baobab).
+  const [webOpen, setWebOpen] = useState(false);
+  const [webConsent, setWebConsent] = useState(false);
+  const [webYear, setWebYear] = useState("");
+  const [webBusy, setWebBusy] = useState(false);
+  const [webLeads, setWebLeads] = useState<OriginWebLead[] | null>(null);
 
   const runSearch = async () => {
     const q = nameQuery.trim() || country.trim() || ethnicity.trim();
@@ -185,9 +199,17 @@ export function DiscoverPage() {
     }
     setLoading(true);
     setSearched(true);
+    setWebOpen(false);
+    setWebConsent(false);
+    setWebLeads(null);
     try {
-      const res = await searchPersons(nameQuery.trim() || q, 30);
+      const term = nameQuery.trim() || q;
+      // Connecté : on cherche dans Baobab ET on signale les personnes déjà liées à moi.
+      const res = isAuthenticated
+        ? await lookupPersons(term, 30)
+        : { data: (await searchPersons(term, 30)).data.map((p): LookupPerson => ({ ...p, linked: false })) };
       const filtered = res.data.filter((p) => {
+        if (p.linked) return true; // une personne déjà de ma famille n'est jamais filtrée
         const hay = `${p.village ?? ""}`.toLowerCase();
         if (country && !hay.includes(country.toLowerCase())) return false;
         if (ethnicity && !hay.includes(ethnicity.toLowerCase())) return false;
@@ -199,6 +221,23 @@ export function DiscoverPage() {
       setResults([]);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const runWebSearch = async (confirmNotListed: boolean) => {
+    setWebBusy(true);
+    try {
+      const res = await searchWebForPerson({
+        query: nameQuery.trim(),
+        country: country.trim(),
+        birthYear: webYear.trim(),
+        confirmNotListed,
+      });
+      setWebLeads(res.data.leads);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : tr("Recherche impossible"), { duration: 6000 });
+    } finally {
+      setWebBusy(false);
     }
   };
 
@@ -410,22 +449,116 @@ export function DiscoverPage() {
             <ul className="divide-y divide-border">
               {results.map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-2 py-2.5">
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-sm font-medium">
                       {p.firstName} {p.lastName}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {[p.village ?? p.birthCity, p.birthCountry].filter(Boolean).join(" · ") || tr("Membre Baobab")}
+                      {[
+                        p.linked ? p.residence : null,
+                        p.village ?? p.birthCity,
+                        p.birthCountry,
+                        p.linked ? p.birthDate?.match(/\d{4}/)?.[0] : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || tr("Membre Baobab")}
                     </p>
+                    {p.linked && (
+                      <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                        <Link2 className="h-3 w-3" />
+                        {tr("Déjà lié(e) à toi")}
+                        {p.relationLabel ? ` · ${p.relationLabel}` : ""}
+                      </p>
+                    )}
                   </div>
-                  <button
-                    onClick={() => onPropose(p)}
-                    className="rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary"
-                  >{tr("Proposer un lien")}
-                  </button>
+                  {p.linked ? (
+                    <button
+                      onClick={() => navigate("/tree")}
+                      className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground"
+                    >
+                      {tr("Voir dans mon arbre")}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => onPropose(p)}
+                      className="shrink-0 rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary"
+                    >
+                      {tr("Proposer un lien")}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
+          </Card>
+        )}
+
+        {searched && !loading && !useMocks && isAuthenticated && nameQuery.trim().length >= 2 && (
+          <Card
+            title={tr("Élargir la recherche")}
+            subtitle={results.length === 0 ? tr("Aucun membre trouvé dans Baobab") : tr("Ce n'est pas la personne ?")}
+            icon={Globe}
+          >
+            {!webOpen ? (
+              <div className="space-y-2">
+                <p className="text-sm text-foreground">
+                  {results.length === 0
+                    ? tr("Aucun membre de Baobab ne correspond : cette personne n'est peut-être pas inscrite sur l'application.")
+                    : tr("Aucune de ces personnes n'est celle que tu cherches ? Elle n'est peut-être pas inscrite sur l'application.")}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {tr("Veux-tu élargir la recherche avec l'IA ? Elle cherche seulement sur des sources généalogiques publiques, parce que cette personne n'est pas trouvée dans Baobab.")}
+                </p>
+                <button
+                  onClick={() => setWebOpen(true)}
+                  className="min-h-11 w-full rounded-xl border border-border text-sm font-medium"
+                >
+                  {tr("Oui, élargir la recherche avec l'IA")}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  {tr("L'IA cherche uniquement des arbres généalogiques publics, des archives, des registres de décès et des avis d'obsèques. Jamais de réseaux sociaux, d'adresses ni de téléphones. Ce sont des pistes à vérifier : les homonymes sont fréquents.")}
+                </p>
+                <input
+                  value={webYear}
+                  onChange={(e) => setWebYear(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  inputMode="numeric"
+                  placeholder={tr("Année de naissance approximative (facultatif)")}
+                  className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
+                />
+                <label className="flex items-start gap-2 text-xs text-foreground">
+                  <input type="checkbox" checked={webConsent} onChange={(e) => setWebConsent(e.target.checked)} className="mt-0.5" />
+                  <span>{tr("Je cherche un membre de ma famille et j'utiliserai ces pistes avec respect.")}</span>
+                </label>
+                <button
+                  disabled={!webConsent || webBusy}
+                  onClick={() => void runWebSearch(results.length > 0)}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                >
+                  {webBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {webBusy ? tr("Recherche en cours (jusqu'à 1 minute)…") : tr("Lancer la recherche avec l'IA")}
+                </button>
+                {webLeads && webLeads.length === 0 && (
+                  <p className="text-xs text-muted-foreground">{tr("Aucune piste trouvée dans les sources généalogiques publiques.")}</p>
+                )}
+                {webLeads?.map((l) => (
+                  <a
+                    key={l.url}
+                    href={l.url}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="block rounded-xl border border-border bg-background p-2.5"
+                  >
+                    <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-primary" /> <span className="truncate">{l.title}</span>
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{l.host}</p>
+                    {l.note && <p className="mt-0.5 text-xs text-muted-foreground">{l.note}</p>}
+                  </a>
+                ))}
+              </div>
+            )}
           </Card>
         )}
         {!searched && !useMocks && (

@@ -91,6 +91,20 @@ export const respondToOriginMatch = (id: string, accept: boolean) =>
     body: { accept },
   });
 
+/** Élargir la recherche d'un proche non trouvé dans Baobab (sources généalogiques publiques, jusqu'à une minute). */
+export const searchWebForPerson = (input: {
+  query: string;
+  country?: string;
+  city?: string;
+  birthYear?: string;
+  confirmNotListed?: boolean;
+}) =>
+  apiRequest<Wrapped<{ leads: OriginWebLead[] }>>("/origin-search/web-search", {
+    method: "POST",
+    auth: true,
+    body: { ...input, confirm: true },
+  });
+
 /** Pistes sur des sources généalogiques publiques (jusqu'à une minute). Rien n'est enregistré. */
 export const findOriginWebLeads = (id: string) =>
   apiRequest<Wrapped<{ leads: OriginWebLead[] }>>(`/origin-search/${id}/web-leads`, {

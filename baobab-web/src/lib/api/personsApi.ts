@@ -33,6 +33,21 @@ export async function searchPersons(q: string, limit = 20) {
   return apiRequest<Ok<ApiPerson[]>>(`/persons/search?${params}`);
 }
 
+/** Résultat de recherche : indique si la personne est déjà liée à moi, et par quel lien. */
+export type LookupPerson = ApiPerson & {
+  linked: boolean;
+  /** « ton cousin », « ta tante »… quand la personne est déjà de ma famille. */
+  relationLabel?: string;
+  relationGroup?: string;
+  hops?: number | null;
+};
+
+/** Recherche d'un proche dans Baobab (connecté) : signale ceux qui sont déjà liés à moi et affiche le lien. */
+export async function lookupPersons(q: string, limit = 20) {
+  const params = new URLSearchParams({ q, limit: String(limit) });
+  return apiRequest<Ok<LookupPerson[]>>(`/persons/lookup?${params}`, { auth: true });
+}
+
 /** Suggestions pendant la saisie : membres dont le nom commence par ce qui est tapé. */
 export async function suggestNames(q: string, limit = 6) {
   const params = new URLSearchParams({ q, limit: String(limit), prefix: "true" });

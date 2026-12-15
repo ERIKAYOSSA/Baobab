@@ -812,4 +812,4 @@ chatRouter.delete("/conversations/:id", async (req: ChatRequest, res) => {
   }
 });
 
-export { chatRouter };
+export { chatRouter, getKinships };

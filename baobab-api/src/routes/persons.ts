@@ -24,6 +24,8 @@ import {
 import { canCompleteProfile } from "../services/familyApproval";
 import { checkBirthDateAgainstFamily } from "../services/relationshipConflicts";
 import { getConfirmedPublicInfo, publicSignals } from "../services/publicSearch";
+import { lookupRegistered } from "../services/personLookup";
+import { getKinships } from "./chat";
 import { canEditTwins, proposeTwins, unlinkTwin } from "../services/twins";
 
 type PersonParams = { personId: string };
@@ -182,6 +184,48 @@ function discoveryMatch(
  * les plus proches (nom, localité, ethnie…) sont aussi renvoyés dans potentialLinks.
  * Aucune donnée sensible (téléphone…) n'est renvoyée.
  */
+/**
+ * Recherche d'un proche dans Baobab. Pour chaque résultat : est-il déjà lié à moi ? et par quel lien (« ton cousin »).
+ * Les personnes déjà de ma famille montrent la même fiche que dans l'arbre ; les autres seulement des infos non sensibles.
+ */
+personsRouter.get("/lookup", requireAuth, async (req: AuthenticatedRequest, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50);
+  if (q.length < 2) return res.status(400).json({ ok: false, message: "Indique au moins 2 lettres." });
+  const meId = req.auth!.personId;
+  const session = getDriver().session();
+  try {
+    const rows = await lookupRegistered(session, meId, q, limit);
+    const linkedIds = rows.filter((r) => r.linked).map((r) => String(r.props.id));
+    const kin = linkedIds.length > 0 ? await getKinships(session, meId, linkedIds) : {};
+    const data = rows.map((r) => {
+      const id = String(r.props.id);
+      if (r.linked) {
+        return { ...publicPerson(r.props), linked: true, relationLabel: kin[id]?.label, relationGroup: kin[id]?.group, hops: r.hops };
+      }
+      return {
+        id,
+        firstName: r.props.firstName,
+        lastName: r.props.lastName,
+        village: r.props.village ?? null,
+        birthCity: r.props.birthCity ?? null,
+        birthCountry: r.props.birthCountry ?? null,
+        photoUrl: r.props.photoUrl ?? null,
+        linked: false
+      };
+    });
+    res.json({ ok: true, count: data.length, data });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      message: "Failed to search persons",
+      error: error instanceof Error ? error.message : "Unknown error"
+    });
+  } finally {
+    await session.close();
+  }
+});
+
 personsRouter.get("/discover", requireAuth, async (req: AuthenticatedRequest, res) => {
   const meId = req.auth!.personId;
   const session = getDriver().session();

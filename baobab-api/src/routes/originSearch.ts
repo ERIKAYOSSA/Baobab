@@ -8,7 +8,9 @@ import {
   findWebLeads,
   listForOwner,
   noticeSchema,
-  respond
+  respond,
+  webSearchForPerson,
+  webSearchSchema
 } from "../services/originSearch";
 
 const originSearchRouter = Router();
@@ -55,6 +57,25 @@ originSearchRouter.delete("/:id", requireAuth, async (req: AuthenticatedRequest 
     res.json({ ok: true, data: await listForOwner(session, req.auth!.personId) });
   } catch (error) {
     fail(res, error, "Failed to delete search");
+  } finally {
+    await session.close();
+  }
+});
+
+/** Élargir la recherche d'un proche non trouvé dans Baobab (sources généalogiques publiques uniquement). */
+originSearchRouter.post("/web-search", requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.body?.confirm !== true) {
+    return res.status(400).json({ ok: false, message: "Confirme que tu cherches un membre de ta famille." });
+  }
+  const parsed = webSearchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ ok: false, message: parsed.error.issues[0]?.message ?? "Recherche invalide" });
+  }
+  const session = getDriver().session();
+  try {
+    res.json({ ok: true, data: { leads: await webSearchForPerson(session, req.auth!.personId, parsed.data) } });
+  } catch (error) {
+    fail(res, error, "Failed to search the web");
   } finally {
     await session.close();
   }
