@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
-import { TreePine, Compass, Bell, User, MessageCircle } from "lucide-react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { TreePine, Compass, Bell, User, MessageCircle, LogIn, LogOut } from "lucide-react";
 import { tr, useI18n } from "../lib/i18n/I18nProvider";
 import { useAuth } from "../lib/auth/AuthProvider";
-import { getChatUnread, getNotifications } from "../lib/api";
+import { getChatUnread, getNotifications, logout } from "../lib/api";
 import { countUnseenReplies } from "../lib/notificationsSeen";
 import { subscribeChat } from "../lib/chatStream";
 import { toast } from "sonner";
@@ -17,7 +17,22 @@ type Tab = {
 export function BottomNav() {
   const { pathname } = useLocation();
   const { t } = useI18n();
-  const { isAuthenticated, useMocks } = useAuth();
+  const { isAuthenticated, useMocks, person, clearSession } = useAuth();
+  const navigate = useNavigate();
+
+  const fullName = person ? `${person.firstName} ${person.lastName}`.trim() : "";
+  const initials = person ? `${person.firstName?.[0] ?? ""}${person.lastName?.[0] ?? ""}`.toUpperCase() || "?" : "?";
+
+  const signOut = async () => {
+    try {
+      if (!useMocks) await logout();
+    } catch {
+      /* ignore : on déconnecte quand même cet appareil */
+    }
+    clearSession();
+    toast.success(tr("Déconnecté"));
+    navigate("/onboarding");
+  };
   const [pendingCount, setPendingCount] = useState(0);
   const [chatCount, setChatCount] = useState(0);
 
@@ -137,6 +152,42 @@ export function BottomNav() {
             );
           })}
         </nav>
+
+        {/* Compte : photo, nom, connexion / déconnexion */}
+        <div className="mt-3 border-t border-border pt-3">
+          {isAuthenticated && person ? (
+            <>
+              <button
+                type="button"
+                onClick={() => navigate("/me")}
+                aria-label={tr("Mon profil")}
+                className="flex w-full min-w-0 items-center gap-3 rounded-xl p-2 text-left hover:bg-muted"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-sm font-semibold text-primary">
+                  {person.photoUrl ? <img src={person.photoUrl} alt="" className="h-full w-full object-cover" /> : initials}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{fullName}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="mt-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <LogOut className="h-5 w-5" strokeWidth={1.8} />
+                {tr("Se déconnecter")}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate("/login")}
+              className="flex min-h-11 w-full items-center gap-3 rounded-xl bg-primary px-3 text-sm font-medium text-primary-foreground"
+            >
+              <LogIn className="h-5 w-5" strokeWidth={1.8} />
+              {tr("Se connecter")}
+            </button>
+          )}
+        </div>
       </aside>
 
     <nav className="pointer-events-auto fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] lg:hidden">
